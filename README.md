@@ -1,5 +1,7 @@
 # কলকাতা · Kolkata, an open city
 
+**[Play it](https://kolkata-open-city.vercel.app)**
+
 An open-world story game set in central Kolkata during Durga Puja. It runs in the browser, with no install and no account.
 
 ![Howrah Bridge](docs/bridge.jpg)
