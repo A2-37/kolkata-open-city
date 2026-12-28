@@ -11,7 +11,7 @@ export const BR={a:[-177,-2204],b:[-653,-2330],w:24};
 export const onBridge=(x,z,m=0)=>{const px=x-BR.a[0],pz=z-BR.a[1],s=px*BR.d[0]+pz*BR.d[1],t=px*-BR.d[1]+pz*BR.d[0];return s>-60&&s<BR.len+60&&Math.abs(t)<BR.w/2+m};
 export async function loadMap(url='city.json'){
  const c=await(await fetch(url)).json();const n=undl(c.nodes);M.nodes=new Float32Array(n.length);for(let i=0;i<n.length;i++)M.nodes[i]=n[i]/10;
- M.b=c.b;M.o=c.o;M.names=c.names;const dm=r=>Float32Array.from(r,v=>v/10);const polys=a=>a.map(p=>p.map(dm));
+ M.b=c.b;M.hist=c.hist&&Object.fromEntries(Object.entries(c.hist).map(([k,a])=>[k,a.map(v=>v/10)]));M.o=c.o;M.names=c.names;const dm=r=>Float32Array.from(r,v=>v/10);const polys=a=>a.map(p=>p.map(dm));
  M.land=polys(c.land);M.water=polys(c.water);M.green=polys(c.green);M.pitch=polys(c.pitch);M.tram=c.tram.map(dm);M.rail=c.rail.map(dm);M.elev=c.elev.map(e=>({w:e[0],n:e[1],p:dm(e.slice(2))}));
  M.places=c.places.map(p=>({x:p[0]/10,z:p[1]/10,k:p[2],n:p[3]}));
  M.bl=c.bl.map((b,i)=>({f:b[0],s:b[1],n:b[2],p:dm(undl(b.slice(3))),i}));

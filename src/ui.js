@@ -8,7 +8,7 @@ export const PLACES=[
  ['College Square','কলেজ স্কোয়ার',22.5745,88.3648,'A tank, a swimming club, and one of the oldest crowds of Puja week.'],
  ['Coffee House','কফি হাউস',22.5762,88.3637,'Albert Hall until 1942. Arguments here have outlasted several governments.'],
  ['Nakhoda Mosque','নাখোদা মসজিদ',22.5764,88.3560,'Built in red sandstone in 1926 after Akbar’s tomb at Sikandra.'],
- ['General Post Office','জিপিও',22.5717,88.3480,'Finished in 1868, where part of the old Fort William once stood.'],
+ ['General Post Office','জিপিও',22.5727,88.3478,'Finished in 1868, where part of the old Fort William once stood.'],
  ['Eden Gardens','ইডেন গার্ডেন্স',22.5646,88.3433,'Cricket has been played here since 1864.'],
  ['Shaheed Minar','শহীদ মিনার',22.5628,88.3492,'48 metres tall, with an Egyptian foot, a Syrian shaft and a Turkish cap.'],
  ['New Market','নিউ মার্কেট',22.5606,88.35265,'Opened in 1874. The clock tower came from Huddersfield.'],

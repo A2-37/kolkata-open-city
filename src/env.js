@@ -12,7 +12,7 @@ export function makeEnv(renderer,scene,Q){
  if(v.y>.015){vec2 p=v.xz/(v.y+.12);vec2 w=vec2(time*.0016,time*.0007);float n=cl(p*.075+w);float n2=cl(p*.075+w+sunD.xz*.012);float a=smoothstep(1.-cover-.12,1.-cover+.16,n)*smoothstep(.015,.16,v.y);
   float lit=clamp(.62+(n-n2)*5.,0.,1.4);vec3 dark=mix(zen*.55+hor*.32,vec3(.36,.38,.42)*(.25+.75*(1.-night)),smoothstep(.6,1.,cover)),cc=mix(dark,mix(hor,sunC,.45)*1.12+pow(s,6.)*sunC*.5,lit*(1.-smoothstep(.65,1.,cover)*.75));cc=mix(cc,zen*.9+hor*.22,night*.75);c=mix(c,cc,a*.93);
   vec2 g=v.xz/(1.+v.y)*170.;vec2 id=floor(g);float r=fract(sin(dot(id,vec2(12.98,78.2)))*43758.5);float st=step(.985,r)*smoothstep(.35,.0,length(fract(g)-.5));c+=st*night*(1.-a)*(.4+.6*sin(time*2.+r*90.))*smoothstep(.05,.4,h);}
- gl_FragColor=vec4(c,1.);}`}));sky.frustumCulled=false;sky.renderOrder=-100;scene.add(sky);
+ gl_FragColor=vec4(c,1.);}`}));sky.frustumCulled=false;sky.renderOrder=70;scene.add(sky);
  const sun=new THREE.DirectionalLight(0xffffff,4);sun.castShadow=true;const sz=Q.shadow;sun.shadow.mapSize.set(sz,sz);const R=Q.shadowR;Object.assign(sun.shadow.camera,{left:-R,right:R,top:R,bottom:-R,near:10,far:900});sun.shadow.bias=-.00025;sun.shadow.normalBias=.09;sun.shadow.radius=2.2;scene.add(sun,sun.target);
  const hemi=new THREE.HemisphereLight(0xffffff,0x6b5a45,1);scene.add(hemi);scene.fog=new THREE.FogExp2(0xffffff,.0006);
  const pm=new THREE.PMREMGenerator(renderer),es=new THREE.Scene(),sky2=new THREE.Mesh(sky.geometry,sky.material.clone());for(const k in sky.material.uniforms)sky2.material.uniforms[k]=sky.material.uniforms[k];es.add(sky2);const gnd=new THREE.Mesh(new THREE.CircleGeometry(4000,24).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x555048}));gnd.position.y=-30;es.add(gnd);
