@@ -1,7 +1,7 @@
 // Six days, one goddess, one old taxi. Original story and characters.
 export const DAYS=['Mahalaya','Panchami','Shashthi','Saptami','Ashtami','Dashami'];
 export const LINES={
- m1:[['Haru Kaku','You drive like your father. That is not praise.'],['Haru Kaku','This taxi and I started together in 1987. On Dashami night her permit ends. Twenty rounds of paint, and then the scrapyard.'],['Haru Kaku','So. One last Puja. My niece Mini is on the Delhi train. Fetch her from Howrah, and bring my taxi back with four doors.']],
+ m1:[['Haru Kaku','You drive like your father. That is not praise.'],['Haru Kaku','She was built in 1962, and I have driven her since 1987. On Dashami night her permit ends. Twenty rounds of paint, and then the scrapyard.'],['Haru Kaku','So. One last Puja. My niece Mini is on the Delhi train. Fetch her from Howrah, and bring my taxi back with four doors.']],
  m1b:[['Mini','You are not Kaku.'],['Mini','Never mind. Take the bridge. I have been dreaming about that bridge for three years.']],
  m1c:[['Mini','Smell that? Shiuli flowers and diesel. I am home.'],['Mini','Oh. Is this the pandal? Why is half of it still bamboo?'],['Haru Kaku','Because the committee is twenty thousand rupees short. That is why.']],
  m2:[['Shefali-di','Five clay cups. Five clerks at Writers’ Building. They have the committee’s permit under a paperweight.'],['Shefali-di','The road has holes. The cups have no lids. Think about that before you use the brake.']],
