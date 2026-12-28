@@ -1,0 +1,49 @@
+// The map: loads city.json, keeps the street graph and the collision grids.
+export const M={};
+const undl=a=>{for(let i=2;i<a.length;i++)a[i]+=a[i-2];return a};
+export const hash=(a,b=0)=>{const s=Math.sin(a*127.1+b*311.7)*43758.5453;return s-Math.floor(s)};
+export const inside=(x,z,r)=>{let c=false;for(let i=0,j=r.length-2;i<r.length;j=i,i+=2)if((r[i+1]>z)!=(r[j+1]>z)&&x<(r[j]-r[i])*(z-r[i+1])/(r[j+1]-r[i+1])+r[i])c=!c;return c};
+class Grid{constructor(s){this.s=s;this.m=new Map()}k(i,j){return(i+2000)*5000+j+2000}
+ add(x0,z0,x1,z1,v){const s=this.s;for(let i=Math.floor(Math.min(x0,x1)/s);i<=Math.floor(Math.max(x0,x1)/s);i++)for(let j=Math.floor(Math.min(z0,z1)/s);j<=Math.floor(Math.max(z0,z1)/s);j++){const k=this.k(i,j);const a=this.m.get(k);a?a.push(v):this.m.set(k,[v])}}
+ near(x,z,r,out=[]){const s=this.s;out.length=0;for(let i=Math.floor((x-r)/s);i<=Math.floor((x+r)/s);i++)for(let j=Math.floor((z-r)/s);j<=Math.floor((z+r)/s);j++){const a=this.m.get(this.k(i,j));if(a)for(const v of a)out.push(v)}return out}}
+export const BR={a:[-177,-2204],b:[-653,-2330],w:24};
+{const dx=BR.b[0]-BR.a[0],dz=BR.b[1]-BR.a[1];BR.len=Math.hypot(dx,dz);BR.d=[dx/BR.len,dz/BR.len];BR.c=[(BR.a[0]+BR.b[0])/2,(BR.a[1]+BR.b[1])/2]}
+export const onBridge=(x,z,m=0)=>{const px=x-BR.a[0],pz=z-BR.a[1],s=px*BR.d[0]+pz*BR.d[1],t=px*-BR.d[1]+pz*BR.d[0];return s>-60&&s<BR.len+60&&Math.abs(t)<BR.w/2+m};
+export async function loadMap(url='city.json'){
+ const c=await(await fetch(url)).json();const n=undl(c.nodes);M.nodes=new Float32Array(n.length);for(let i=0;i<n.length;i++)M.nodes[i]=n[i]/10;
+ M.b=c.b;M.o=c.o;M.names=c.names;const dm=r=>Float32Array.from(r,v=>v/10);const polys=a=>a.map(p=>p.map(dm));
+ M.land=polys(c.land);M.water=polys(c.water);M.green=polys(c.green);M.pitch=polys(c.pitch);M.tram=c.tram.map(dm);M.rail=c.rail.map(dm);M.elev=c.elev.map(e=>({w:e[0],n:e[1],p:dm(e.slice(2))}));
+ M.places=c.places.map(p=>({x:p[0]/10,z:p[1]/10,k:p[2],n:p[3]}));
+ M.bl=c.bl.map((b,i)=>({f:b[0],s:b[1],n:b[2],p:dm(undl(b.slice(3))),i}));
+ M.roads=c.roads.map((r,i)=>({i,c:r[0],w:r[4]?21:r[1]/10,n:M.names[r[2]],o:r[3],b:r[4],nd:r.slice(5)}));
+ // street graph
+ const N=n.length/2;M.adj=Array.from({length:N},()=>[]);M.deg=new Uint8Array(N);M.rg=new Grid(30);
+ for(const r of M.roads){for(let i=1;i<r.nd.length;i++){const a=r.nd[i-1],b=r.nd[i],ax=M.nodes[a*2],az=M.nodes[a*2+1],bx=M.nodes[b*2],bz=M.nodes[b*2+1],l=Math.hypot(bx-ax,bz-az);if(l<.05)continue;if(r.o>=0)M.adj[a].push({a,b,r,l});if(r.o<=0)M.adj[b].push({a:b,b:a,r,l});M.deg[a]++;M.deg[b]++;M.rg.add(ax,az,bx,bz,{ax,az,bx,bz,a,b,r,l})}}
+ // walls
+ M.wg=new Grid(16);M.bg=new Grid(40);const wall=(ax,az,bx,bz)=>M.wg.add(ax,az,bx,bz,{ax,az,bx,bz});M.wall=wall;
+ for(const b of M.bl){const p=b.p;let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){wall(p[j],p[j+1],p[i],p[i+1]);x0=Math.min(x0,p[i]);x1=Math.max(x1,p[i]);z0=Math.min(z0,p[i+1]);z1=Math.max(z1,p[i+1])}b.c=[(x0+x1)/2,(z0+z1)/2];b.r=Math.hypot(x1-x0,z1-z0)/2;b.h=b.f*3.3+.9;M.bg.add(x0,z0,x1,z1,b)}
+ for(const w of M.water)for(const r of w)for(let i=0,j=r.length-2;i<r.length;j=i,i+=2){const l=Math.hypot(r[i]-r[j],r[i+1]-r[j+1]),n=Math.ceil(l/12);for(let k=0;k<n;k++){const ax=r[j]+(r[i]-r[j])*k/n,az=r[j+1]+(r[i+1]-r[j+1])*k/n,bx=r[j]+(r[i]-r[j])*(k+1)/n,bz=r[j+1]+(r[i+1]-r[j+1])*(k+1)/n;if(!onBridge((ax+bx)/2,(az+bz)/2,1))wall(ax,az,bx,bz)}}
+ {const o=BR.w/2,px=-BR.d[1]*o,pz=BR.d[0]*o;for(const s of[-1,1])wall(BR.a[0]+px*s,BR.a[1]+pz*s,BR.b[0]+px*s,BR.b[1]+pz*s)}
+ const[x0,z0,x1,z1]=M.b;wall(x0,z0,x1,z0);wall(x1,z0,x1,z1);wall(x1,z1,x0,z1);wall(x0,z1,x0,z0);
+ return M}
+export const inWater=(x,z)=>M.water.some(w=>inside(x,z,w[0])&&!w.slice(1).some(h=>inside(x,z,h)));
+const tmp=[];
+export function nearRoad(x,z,maxC=5,rad=45){let best=null,bd=1e9;for(const s of M.rg.near(x,z,rad,tmp)){if(s.r.c>maxC)continue;const dx=s.bx-s.ax,dz=s.bz-s.az;let t=((x-s.ax)*dx+(z-s.az)*dz)/(dx*dx+dz*dz);t=Math.max(0,Math.min(1,t));const px=s.ax+dx*t,pz=s.az+dz*t,d=Math.hypot(x-px,z-pz);if(d<bd){bd=d;best={d,x:px,z:pz,t,s,r:s.r,hx:dx/s.l,hz:dz/s.l}}}return best||(rad<400?nearRoad(x,z,maxC,rad*2.5):null)}
+/** is the point on some carriageway other than road r? */
+export function onRoad(x,z,r,m=0){for(const s of M.rg.near(x,z,12,tmp)){if(s.r===r)continue;const dx=s.bx-s.ax,dz=s.bz-s.az;let t=((x-s.ax)*dx+(z-s.az)*dz)/(dx*dx+dz*dz);t=Math.max(0,Math.min(1,t));if(Math.hypot(x-s.ax-dx*t,z-s.az-dz*t)<s.r.w/2+m)return true}return false}
+const wl=[];
+/** push a circle out of walls; returns the summed normal or null */
+export function collide(p,rad){let nx=0,nz=0,hit=false;for(let it=0;it<2;it++)for(const s of M.wg.near(p.x,p.z,rad,wl)){const dx=s.bx-s.ax,dz=s.bz-s.az,L=dx*dx+dz*dz;if(L<1e-6)continue;let t=((p.x-s.ax)*dx+(p.z-s.az)*dz)/L;t=Math.max(0,Math.min(1,t));const ex=p.x-s.ax-dx*t,ez=p.z-s.az-dz*t,d=Math.hypot(ex,ez);if(d<rad&&d>1e-5){const k=(rad-d)/d;p.x+=ex*k;p.z+=ez*k;nx+=ex/d;nz+=ez/d;hit=true}}if(!hit)return null;const l=Math.hypot(nx,nz)||1;return[nx/l,nz/l]}
+/** first wall along a ray, for the camera */
+export function ray(x,z,dx,dz,max){let best=max;const n=Math.ceil(max/8);const seen=new Set();for(let i=0;i<=n;i++)for(const s of M.wg.near(x+dx*i*8,z+dz*i*8,5,wl)){if(seen.has(s))continue;seen.add(s);const ex=s.bx-s.ax,ez=s.bz-s.az,den=dx*ez-dz*ex;if(Math.abs(den)<1e-6)continue;const t=((s.ax-x)*ez-(s.az-z)*ex)/den,u=((s.ax-x)*dz-(s.az-z)*dx)/den;if(t>0&&t<best&&u>=0&&u<=1)best=t}return best}
+/** flags lanes that something solid stands in, so routes and traffic go round */
+export function markBlocked(){const N=M.nodes;let n=0;for(const L of M.adj)for(const E of L){if(E.r.c>3||E.r.b)continue;const ax=N[E.a*2],az=N[E.a*2+1],dx=(N[E.b*2]-ax)/E.l,dz=(N[E.b*2+1]-az)/E.l;for(let s=0;s<=E.l;s+=2)if(collide({x:ax+dx*s,z:az+dz*s},1.15)){E.blk=1;n++;break}}return n}
+/** A* over the street graph */
+export function route(x0,z0,x1,z1,any=false){const s=nearRoad(x0,z0,4),e=nearRoad(x1,z1,4);if(!s||!e)return[];const N=M.nodes,G=e.s.a,H=e.s.b,gx=N[G*2],gz=N[G*2+1],g=new Map(),from=new Map(),heap=[];
+ const push=(f,n)=>{let i=heap.push([f,n])-1;while(i){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}};const pop=()=>{const t=heap[0],l=heap.pop();if(heap.length){heap[0]=l;let i=0;for(;;){let a=2*i+1;if(a>=heap.length)break;if(a+1<heap.length&&heap[a+1][0]<heap[a][0])a++;if(heap[i][0]<=heap[a][0])break;[heap[a],heap[i]]=[heap[i],heap[a]];i=a}}return t};
+ const h=n=>Math.hypot(N[n*2]-gx,N[n*2+1]-gz);for(const n of[s.s.a,s.s.b]){const d=Math.hypot(N[n*2]-s.x,N[n*2+1]-s.z);g.set(n,d);push(d+h(n),n)}
+ const C=[1,1.03,1.1,1.4,2.2,3.4],cost=E=>E.l*C[E.r.c]*(E.r.w<5?1.9:1)*(E.blk?14:1);let end=-1;const done=new Set();while(heap.length){const[,n]=pop();if(done.has(n))continue;done.add(n);if(n===G||n===H){end=n;break}const gn=g.get(n);const list=M.adj[n];for(const E of list){const d=gn+cost(E);if(d<(g.get(E.b)??1e9)){g.set(E.b,d);from.set(E.b,n);push(d+h(E.b),E.b)}}if(any)for(const o of M.back?.[n]||[]){const d=gn+cost(o)*1.6;if(d<(g.get(o.a)??1e9)){g.set(o.a,d);from.set(o.a,n);push(d+h(o.a),o.a)}}}
+ if(end<0){if(any)return[];if(!M.back){M.back=M.nodes?Array.from({length:M.nodes.length/2},()=>[]):[];for(const l of M.adj)for(const E of l)M.back[E.b].push(E)}return route(x0,z0,x1,z1,true)}
+ const out=[[e.x,e.z]];for(let n=end;n!==undefined;n=from.get(n))out.push([N[n*2],N[n*2+1]]);out.push([s.x,s.z]);return out.reverse()}
+export const toLL=(x,z)=>[M.o[0]-z/M.o[3],M.o[1]+x/M.o[2]];
+export const fromLL=(la,lo)=>[(lo-M.o[1])*M.o[2],-(la-M.o[0])*M.o[3]];
