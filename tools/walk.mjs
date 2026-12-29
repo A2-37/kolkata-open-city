@@ -37,6 +37,10 @@ for (const touch of [0, 1]) {
   const probe = async (name, right, forward, on, off) => {
     await put();
     await new Promise(r => setTimeout(r, 250));
+    // let the camera settle behind the player: count drawn frames, which can be slow without a graphics chip
+    await p.evaluate(async () => {
+      for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+    });
     const a = await p.evaluate(() => {
       const e = K.cam.matrixWorld.elements;
       return [K.g.p.x, K.g.p.z, e[0], e[2], -e[8], -e[10]];
