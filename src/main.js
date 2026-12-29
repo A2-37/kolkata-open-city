@@ -82,7 +82,22 @@ class Grade extends Effect {
   constructor() {
     super(
       'Grade',
-      `uniform float n,flash;void mainImage(const in vec4 i,const in vec2 uv,out vec4 o){vec3 c=i.rgb;float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,1.16);c+=vec3(.022,.006,-.018)*smoothstep(.2,.9,l)*(1.-n)+vec3(-.008,0.,.016)*(1.-smoothstep(0.,.4,l));c=mix(c,c*c*(3.-2.*c),.10);vec2 d=(uv-.5)*vec2(1.,.82);c*=1.-smoothstep(.32,.85,length(d))*.42;float g=fract(sin(dot(uv*resolution+time*61.,vec2(12.9898,78.233)))*43758.5453)-.5;c+=g*.014;c=c*.965+.018;o=vec4(c,i.a);}`,
+      `
+        uniform float n,flash;
+        void mainImage(const in vec4 i,const in vec2 uv,out vec4 o) {
+          vec3 c=i.rgb;
+          float l=dot(c,vec3(.2126,.7152,.0722));
+          c=mix(vec3(l),c,1.16);
+          c+=vec3(.022,.006,-.018)*smoothstep(.2,.9,l)*(1.-n)+vec3(-.008,0.,.016)*(1.-smoothstep(0.,.4,l));
+          c=mix(c,c*c*(3.-2.*c),.10);
+          vec2 d=(uv-.5)*vec2(1.,.82);
+          c*=1.-smoothstep(.32,.85,length(d))*.42;
+          float g=fract(sin(dot(uv*resolution+time*61.,vec2(12.9898,78.233)))*43758.5453)-.5;
+          c+=g*.014;
+          c=c*.965+.018;
+          o=vec4(c,i.a);
+        }
+      `,
       {
         uniforms: new Map([
           ['n', U.night],
@@ -96,7 +111,20 @@ class Speed extends Effect {
   constructor() {
     super(
       'Speed',
-      `uniform float k;void mainImage(const in vec4 i,const in vec2 uv,out vec4 o){vec2 d=uv-vec2(.5,.54);float r=smoothstep(.16,.8,length(d));vec3 c=i.rgb;float w=1.;for(int s=1;s<8;s++){c+=texture2D(inputBuffer,uv-d*r*k*float(s)/8.).rgb;w+=1.;}o=vec4(c/w,i.a);}`,
+      `
+        uniform float k;
+        void mainImage(const in vec4 i,const in vec2 uv,out vec4 o) {
+          vec2 d=uv-vec2(.5,.54);
+          float r=smoothstep(.16,.8,length(d));
+          vec3 c=i.rgb;
+          float w=1.;
+          for(int s=1;s<8;s++) {
+            c+=texture2D(inputBuffer,uv-d*r*k*float(s)/8.).rgb;
+            w+=1.;
+          }
+          o=vec4(c/w,i.a);
+        }
+      `,
       { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map([['k', new THREE.Uniform(0)]]) },
     );
   }

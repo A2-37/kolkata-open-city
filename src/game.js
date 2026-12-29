@@ -70,10 +70,22 @@ export class Game {
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         uniforms: { c: { value: new THREE.Color('#ffb02e') }, time: U.time },
-        vertexShader:
-          'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-        fragmentShader:
-          'varying vec2 u;uniform vec3 c;uniform float time;void main(){float a=pow(1.-u.y,2.4)*(.62+.2*sin(time*3.-u.y*9.));gl_FragColor=vec4(c*.8,a*.55);}',
+        vertexShader: `
+            varying vec2 u;
+            void main() {
+              u=uv;
+              gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+            }
+          `,
+        fragmentShader: `
+            varying vec2 u;
+            uniform vec3 c;
+            uniform float time;
+            void main() {
+              float a=pow(1.-u.y,2.4)*(.62+.2*sin(time*3.-u.y*9.));
+              gl_FragColor=vec4(c*.8,a*.55);
+            }
+          `,
       });
     this.beacon = new THREE.Mesh(cg, cm);
     this.beacon.visible = false;
@@ -126,10 +138,24 @@ export class Game {
         transparent: true,
         depthWrite: false,
         uniforms: { m: { value: glowTex() }, n: U.night },
-        vertexShader:
-          'attribute vec2 a;varying float o;void main(){o=a.x;vec4 p=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*p;gl_PointSize=a.y*620./-p.z;}',
-        fragmentShader:
-          'uniform sampler2D m;uniform float n;varying float o;void main(){gl_FragColor=vec4(vec3(.72,.68,.62)*mix(1.,.25,n),texture2D(m,gl_PointCoord).r*o);}',
+        vertexShader: `
+            attribute vec2 a;
+            varying float o;
+            void main() {
+              o=a.x;
+              vec4 p=modelViewMatrix*vec4(position,1.);
+              gl_Position=projectionMatrix*p;
+              gl_PointSize=a.y*620./-p.z;
+            }
+          `,
+        fragmentShader: `
+            uniform sampler2D m;
+            uniform float n;
+            varying float o;
+            void main() {
+              gl_FragColor=vec4(vec3(.72,.68,.62)*mix(1.,.25,n),texture2D(m,gl_PointCoord).r*o);
+            }
+          `,
       }),
     );
     this.smoke.frustumCulled = false;

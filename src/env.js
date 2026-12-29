@@ -46,16 +46,49 @@ export function makeEnv(renderer, scene, Q) {
         noise: U.noise,
         sunUp: { value: 1 },
       },
-      vertexShader:
-        'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w*.99999;}',
-      fragmentShader: `varying vec3 d;uniform vec3 zen,hor,sunC,sunD;uniform float night,time,cover,sunUp;uniform sampler2D noise;
- float cl(vec2 p){vec4 a=texture2D(noise,p),b=texture2D(noise,p*3.1+.2);return a.r*.72+b.g*.28;}
- void main(){vec3 v=normalize(d);float h=max(v.y,0.);vec3 c=mix(hor,zen,pow(smoothstep(0.,.75,h),.55));float s=max(dot(v,sunD),0.);
- c+=sunC*(pow(s,8.)*.16+pow(s,64.)*.35)*(1.-night*.8);c+=sunC*smoothstep(.99955,.99975,s)*mix(14.,3.,night);
- if(v.y>.015){vec2 p=v.xz/(v.y+.12);vec2 w=vec2(time*.0016,time*.0007);float n=cl(p*.075+w);float n2=cl(p*.075+w+sunD.xz*.012);float a=smoothstep(1.-cover-.12,1.-cover+.16,n)*smoothstep(.015,.16,v.y);
-  float lit=clamp(.62+(n-n2)*5.,0.,1.4);vec3 dark=mix(zen*.55+hor*.32,vec3(.36,.38,.42)*(.25+.75*(1.-night)),smoothstep(.6,1.,cover)),cc=mix(dark,mix(hor,sunC,.45)*1.12+pow(s,6.)*sunC*.5,lit*(1.-smoothstep(.65,1.,cover)*.75));cc=mix(cc,zen*.9+hor*.22,night*.75);c=mix(c,cc,a*.93);
-  vec2 g=v.xz/(1.+v.y)*170.;vec2 id=floor(g);float r=fract(sin(dot(id,vec2(12.98,78.2)))*43758.5);float st=step(.985,r)*smoothstep(.35,.0,length(fract(g)-.5));c+=st*night*(1.-a)*(.4+.6*sin(time*2.+r*90.))*smoothstep(.05,.4,h);}
- gl_FragColor=vec4(c,1.);}`,
+      vertexShader: `
+          varying vec3 d;
+          void main() {
+            d=position;
+            gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+            gl_Position.z=gl_Position.w*.99999;
+          }
+        `,
+      fragmentShader: `
+        varying vec3 d;
+        uniform vec3 zen,hor,sunC,sunD;
+        uniform float night,time,cover,sunUp;
+        uniform sampler2D noise;
+        float cl(vec2 p) {
+          vec4 a=texture2D(noise,p),b=texture2D(noise,p*3.1+.2);
+          return a.r*.72+b.g*.28;
+        }
+        void main() {
+          vec3 v=normalize(d);
+          float h=max(v.y,0.);
+          vec3 c=mix(hor,zen,pow(smoothstep(0.,.75,h),.55));
+          float s=max(dot(v,sunD),0.);
+          c+=sunC*(pow(s,8.)*.16+pow(s,64.)*.35)*(1.-night*.8);
+          c+=sunC*smoothstep(.99955,.99975,s)*mix(14.,3.,night);
+          if(v.y>.015) {
+            vec2 p=v.xz/(v.y+.12);
+            vec2 w=vec2(time*.0016,time*.0007);
+            float n=cl(p*.075+w);
+            float n2=cl(p*.075+w+sunD.xz*.012);
+            float a=smoothstep(1.-cover-.12,1.-cover+.16,n)*smoothstep(.015,.16,v.y);
+            float lit=clamp(.62+(n-n2)*5.,0.,1.4);
+            vec3 dark=mix(zen*.55+hor*.32,vec3(.36,.38,.42)*(.25+.75*(1.-night)),smoothstep(.6,1.,cover)),cc=mix(dark,mix(hor,sunC,.45)*1.12+pow(s,6.)*sunC*.5,lit*(1.-smoothstep(.65,1.,cover)*.75));
+            cc=mix(cc,zen*.9+hor*.22,night*.75);
+            c=mix(c,cc,a*.93);
+            vec2 g=v.xz/(1.+v.y)*170.;
+            vec2 id=floor(g);
+            float r=fract(sin(dot(id,vec2(12.98,78.2)))*43758.5);
+            float st=step(.985,r)*smoothstep(.35,.0,length(fract(g)-.5));
+            c+=st*night*(1.-a)*(.4+.6*sin(time*2.+r*90.))*smoothstep(.05,.4,h);
+          }
+          gl_FragColor=vec4(c,1.);
+        }
+      `,
     }),
   );
   sky.frustumCulled = false;
@@ -110,10 +143,31 @@ export function makeEnv(renderer, scene, Q) {
         k: U.rain,
         col: { value: C('#cfd8e0') },
       },
-      vertexShader:
-        'attribute float e;uniform float time;uniform vec3 cam;varying float a;void main(){vec3 p=position;p.y-=time*19.;p.x-=time*2.5;vec3 o=cam-vec3(25.,9.,25.);p=mod(p-o,vec3(50.,26.,50.))+o;p.y+=e*.62;p.x+=e*.08;a=e;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}',
-      fragmentShader:
-        'uniform float k;uniform vec3 col;varying float a;void main(){gl_FragColor=vec4(col,.30*k*a);}',
+      vertexShader: `
+          attribute float e;
+          uniform float time;
+          uniform vec3 cam;
+          varying float a;
+          void main() {
+            vec3 p=position;
+            p.y-=time*19.;
+            p.x-=time*2.5;
+            vec3 o=cam-vec3(25.,9.,25.);
+            p=mod(p-o,vec3(50.,26.,50.))+o;
+            p.y+=e*.62;
+            p.x+=e*.08;
+            a=e;
+            gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+          }
+        `,
+      fragmentShader: `
+          uniform float k;
+          uniform vec3 col;
+          varying float a;
+          void main() {
+            gl_FragColor=vec4(col,.30*k*a);
+          }
+        `,
     }),
   );
   rain.frustumCulled = false;

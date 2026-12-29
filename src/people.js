@@ -299,17 +299,102 @@ function body(kind, far) {
   }
   return mergeGeometries(o);
 }
-const VS = `attribute vec2 zb;attribute vec4 aP;attribute vec3 cT,cB,cS;varying vec3 vC;varying float vZ;uniform float time;
-mat3 rx(float a){float c=cos(a),s=sin(a);return mat3(1.,0.,0.,0.,c,s,0.,-s,c);}mat3 rz(float a){float c=cos(a),s=sin(a);return mat3(c,s,0.,-s,c,0.,0.,0.,1.);}
-void pose(inout vec3 p,inout vec3 n){float b=zb.y,ph=aP.x,amp=aP.y,mode=aP.z;float s=sin(ph),sd=b==1.||b==4.?1.:-1.;
- if(mode>1.5){ // sit
-  if(b==1.||b==2.){if(p.y<.5){vec3 k=vec3(0.,.5,0.);}float up=smoothstep(.4,.6,p.y);vec3 h=vec3(0.,.9,0.);vec3 q=p-h;mat3 r=rx(-1.45*step(0.,1.));if(p.y>.5){p=r*q+h;n=r*n;}else{vec3 kn=r*(vec3(0.,.5,0.)-h)+h;p=kn+(p-vec3(0.,.5,0.));}}
-  if(b==3.||b==4.){vec3 h=vec3(0.,1.33,0.);mat3 r=rx(-1.0);p=r*(p-h)+h;n=r*n;}p.y-=.42;return;}
- if(b==1.||b==2.){float a=s*sd*.62*amp;float kn=max(0.,-cos(ph)*sd)*1.05*amp;if(p.y<.5){vec3 k=vec3(0.,.5,0.);mat3 r=rx(kn);p=r*(p-k)+k;n=r*n;}vec3 h=vec3(0.,.92,0.);mat3 r=rx(-a);p=r*(p-h)+h;n=r*n;}
- else if(b==3.||b==4.){float a=s*sd*-.5*amp;float el=.18+.5*amp;if(mode>.5&&b==4.){a=-1.1-.25*sin(time*3.+aP.w);el=1.2+.3*sin(time*2.3+aP.w);}else if(mode<.5&&amp<.05){a=-.05+.04*sin(time*1.3+aP.w);}if(p.y<1.09){vec3 k=vec3(0.,1.09,0.);mat3 r=rx(-el);p=r*(p-k)+k;n=r*n;}vec3 h=vec3(0.,1.33,0.);mat3 r=rx(a);mat3 q=rz((b==4.?1.:-1.)*.07);p=q*(r*(p-h))+h;n=q*(r*n);}
- else if(b==6.){float d=1.-smoothstep(.05,.95,p.y);p.z+=s*.10*amp*d;p.x*=1.+.06*amp*d;p.z*=1.+.25*amp*d*abs(s);}
- else if(b==5.){float t=.12*sin(time*.7+aP.w);float c=cos(t),q=sin(t);p.xz=mat2(c,-q,q,c)*p.xz;n.xz=mat2(c,-q,q,c)*n.xz;}
- p.y+=abs(cos(ph))*.035*amp-.02*amp;if(b!=1.&&b!=2.)p.y+=.004*sin(time*1.8+aP.w);}`;
+const VS = `
+  attribute vec2 zb;
+  attribute vec4 aP;
+  attribute vec3 cT,cB,cS;
+  varying vec3 vC;
+  varying float vZ;
+  uniform float time;
+  mat3 rx(float a) {
+    float c=cos(a),s=sin(a);
+    return mat3(1.,0.,0.,0.,c,s,0.,-s,c);
+  }
+  mat3 rz(float a) {
+    float c=cos(a),s=sin(a);
+    return mat3(c,s,0.,-s,c,0.,0.,0.,1.);
+  }
+  void pose(inout vec3 p,inout vec3 n) {
+    float b=zb.y,ph=aP.x,amp=aP.y,mode=aP.z;
+    float s=sin(ph),sd=b==1.||b==4.?1.:-1.;
+    if(mode>1.5) {
+      // sit
+      if(b==1.||b==2.) {
+        if(p.y<.5) {
+          vec3 k=vec3(0.,.5,0.);
+        }
+        float up=smoothstep(.4,.6,p.y);
+        vec3 h=vec3(0.,.9,0.);
+        vec3 q=p-h;
+        mat3 r=rx(-1.45*step(0.,1.));
+        if(p.y>.5) {
+          p=r*q+h;
+          n=r*n;
+        } else {
+          vec3 kn=r*(vec3(0.,.5,0.)-h)+h;
+          p=kn+(p-vec3(0.,.5,0.));
+        }
+      }
+      if(b==3.||b==4.) {
+        vec3 h=vec3(0.,1.33,0.);
+        mat3 r=rx(-1.0);
+        p=r*(p-h)+h;
+        n=r*n;
+      }
+      p.y-=.42;
+      return;
+    }
+    if(b==1.||b==2.) {
+      float a=s*sd*.62*amp;
+      float kn=max(0.,-cos(ph)*sd)*1.05*amp;
+      if(p.y<.5) {
+        vec3 k=vec3(0.,.5,0.);
+        mat3 r=rx(kn);
+        p=r*(p-k)+k;
+        n=r*n;
+      }
+      vec3 h=vec3(0.,.92,0.);
+      mat3 r=rx(-a);
+      p=r*(p-h)+h;
+      n=r*n;
+    }
+    else if(b==3.||b==4.) {
+      float a=s*sd*-.5*amp;
+      float el=.18+.5*amp;
+      if(mode>.5&&b==4.) {
+        a=-1.1-.25*sin(time*3.+aP.w);
+        el=1.2+.3*sin(time*2.3+aP.w);
+      } else if(mode<.5&&amp<.05) {
+        a=-.05+.04*sin(time*1.3+aP.w);
+      }
+      if(p.y<1.09) {
+        vec3 k=vec3(0.,1.09,0.);
+        mat3 r=rx(-el);
+        p=r*(p-k)+k;
+        n=r*n;
+      }
+      vec3 h=vec3(0.,1.33,0.);
+      mat3 r=rx(a);
+      mat3 q=rz((b==4.?1.:-1.)*.07);
+      p=q*(r*(p-h))+h;
+      n=q*(r*n);
+    }
+    else if(b==6.) {
+      float d=1.-smoothstep(.05,.95,p.y);
+      p.z+=s*.10*amp*d;
+      p.x*=1.+.06*amp*d;
+      p.z*=1.+.25*amp*d*abs(s);
+    }
+    else if(b==5.) {
+      float t=.12*sin(time*.7+aP.w);
+      float c=cos(t),q=sin(t);
+      p.xz=mat2(c,-q,q,c)*p.xz;
+      n.xz=mat2(c,-q,q,c)*n.xz;
+    }
+    p.y+=abs(cos(ph))*.035*amp-.02*amp;
+    if(b!=1.&&b!=2.)p.y+=.004*sin(time*1.8+aP.w);
+  }
+`;
 const hook = (m, depth) => {
   m.onBeforeCompile = s => {
     s.uniforms.time = U.time;
@@ -327,14 +412,21 @@ const hook = (m, depth) => {
         )
         .replace(
           '#include <begin_vertex>',
-          'vec3 transformed=pp;vZ=zb.x;vC=zb.x>6.5?cS*vec3(.62,.46,.44):zb.x<.5?cS:zb.x<1.5?cT:zb.x<2.5?cB:zb.x<3.5?vec3(.018,.014,.013):zb.x<4.5?vec3(.75,.73,.68):zb.x<5.5?vec3(.04,.035,.03):vec3(.55,.03,.03);',
+          `
+            vec3 transformed=pp;
+            vZ=zb.x;
+            vC=zb.x>6.5?cS*vec3(.62,.46,.44):zb.x<.5?cS:zb.x<1.5?cT:zb.x<2.5?cB:zb.x<3.5?vec3(.018,.014,.013):zb.x<4.5?vec3(.75,.73,.68):zb.x<5.5?vec3(.04,.035,.03):vec3(.55,.03,.03);
+          `,
         );
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vC;varying float vZ;')
         .replace('#include <map_fragment>', 'diffuseColor.rgb=vC;')
         .replace(
           '#include <opaque_fragment>',
-          'if(vZ<.5)outgoingLight+=vC*vec3(.9,.35,.2)*.10*pow(1.-max(dot(normal,normalize(vViewPosition)),0.),2.);\n#include <opaque_fragment>',
+          `
+            if(vZ<.5)outgoingLight+=vC*vec3(.9,.35,.2)*.10*pow(1.-max(dot(normal,normalize(vViewPosition)),0.),2.);
+            #include <opaque_fragment>
+          `,
         );
     }
   };

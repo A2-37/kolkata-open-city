@@ -25,7 +25,14 @@ export function stone(col, o = {}) {
         .replace('#include <common>', '#include <common>\nvarying vec3 wp;')
         .replace(
           '#include <begin_vertex>',
-          '#include <begin_vertex>\n#ifdef USE_INSTANCING\nwp=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;\n#else\nwp=(modelMatrix*vec4(position,1.)).xyz;\n#endif',
+          `
+            #include <begin_vertex>
+            #ifdef USE_INSTANCING
+            wp=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
+            #else
+            wp=(modelMatrix*vec4(position,1.)).xyz;
+            #endif
+          `,
         );
       s.fragmentShader = s.fragmentShader
         .replace(
@@ -34,12 +41,22 @@ export function stone(col, o = {}) {
         )
         .replace(
           '#include <map_fragment>',
-          `{vec4 a=texture2D(noise,vec2(wp.x+wp.z,wp.y)/21.),b=texture2D(noise,vec2((wp.x-wp.z)*.8,wp.y*.22)/6.);float g=smoothstep(.45,.85,a.r*.5+b.g*.55);diffuseColor.rgb*=mix(1.,${(o.g ?? 0.55).toFixed(2)},g);diffuseColor.rgb*=.88+.24*a.b;${o.c ? `float cy=${o.c.toFixed(2)};vec2 q=vec2(wp.x+wp.z,wp.y)/vec2(cy*2.2,cy);q.x+=step(1.,mod(q.y,2.))*.5;vec2 f=fract(q);diffuseColor.rgb*=mix(${(o.j ?? 0.72).toFixed(2)},1.,smoothstep(0.,.05,min(min(f.x,1.-f.x)*2.2,min(f.y,1.-f.y))));` : ''}}`,
+          `
+            {
+              vec4 a=texture2D(noise,vec2(wp.x+wp.z,wp.y)/21.),b=texture2D(noise,vec2((wp.x-wp.z)*.8,wp.y*.22)/6.);
+              float g=smoothstep(.45,.85,a.r*.5+b.g*.55);
+              diffuseColor.rgb*=mix(1.,${(o.g ?? 0.55).toFixed(2)},g);
+              diffuseColor.rgb*=.88+.24*a.b;
+              ${o.c ? `float cy=${o.c.toFixed(2)};vec2 q=vec2(wp.x+wp.z,wp.y)/vec2(cy*2.2,cy);q.x+=step(1.,mod(q.y,2.))*.5;vec2 f=fract(q);diffuseColor.rgb*=mix(${(o.j ?? 0.72).toFixed(2)},1.,smoothstep(0.,.05,min(min(f.x,1.-f.x)*2.2,min(f.y,1.-f.y))));` : ''}
+            }
+          `,
         )
         .replace(
           '#include <emissivemap_fragment>',
           o.up
-            ? `totalEmissiveRadiance+=diffuseColor.rgb*vec3(${o.up})*night*(.35+.65*smoothstep(-1.,.2,-normal.y))*smoothstep(${(o.h || 60).toFixed(1)},0.,wp.y*.7);`
+            ? `
+              totalEmissiveRadiance+=diffuseColor.rgb*vec3(${o.up})*night*(.35+.65*smoothstep(-1.,.2,-normal.y))*smoothstep(${(o.h || 60).toFixed(1)},0.,wp.y*.7);
+            `
             : '',
         );
     },

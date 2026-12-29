@@ -66,14 +66,36 @@ function artMat(o) {
       q.fragmentShader = q.fragmentShader
         .replace(
           '#include <common>',
-          '#include <common>\nvarying vec3 op,on;uniform sampler2D aS,aB,aE,noise;uniform float night;uniform vec3 dm,top;float gl,li;',
+          `
+            #include <common>
+            varying vec3 op,on;
+            uniform sampler2D aS,aB,aE,noise;
+            uniform float night;
+            uniform vec3 dm,top;
+            float gl,li;
+          `,
         )
         .replace(
           '#include <map_fragment>',
-          `{vec3 n=normalize(on),a=abs(n);vec4 c;float ex=smoothstep(.0,.06,a.x*1.15-a.z);
-   vec2 su=vec2(op.x/dm.x+.5,op.y/dm.y);vec2 eu=vec2((n.x>0.?-op.z:op.z)/dm.z*.5+.25+(n.x>0.?0.:.5),op.y/dm.y);
-   vec4 sc=n.z>0.?texture2D(aS,su):texture2D(aB,su),ec=texture2D(aE,eu);c=mix(sc,ec,ex);float tp=smoothstep(.72,.82,n.y);if(c.a<.5)tp=smoothstep(.9,.97,n.y);c=mix(c,vec4(top,1.),tp);gl=1.-step(.5,c.a);li=0.;
-   float d=texture2D(noise,op.xy*.23+op.z*.1).g;c.rgb*=1.-.34*smoothstep(.55,.0,op.y)*smoothstep(.3,.7,d);diffuseColor.rgb*=gl>.5?vec3(.03,.045,.05):c.rgb;}`,
+          `
+            {
+              vec3 n=normalize(on),a=abs(n);
+              vec4 c;
+              float ex=smoothstep(.0,.06,a.x*1.15-a.z);
+              vec2 su=vec2(op.x/dm.x+.5,op.y/dm.y);
+              vec2 eu=vec2((n.x>0.?-op.z:op.z)/dm.z*.5+.25+(n.x>0.?0.:.5),op.y/dm.y);
+              vec4 sc=n.z>0.?texture2D(aS,su):texture2D(aB,su),ec=texture2D(aE,eu);
+              c=mix(sc,ec,ex);
+              float tp=smoothstep(.72,.82,n.y);
+              if(c.a<.5)tp=smoothstep(.9,.97,n.y);
+              c=mix(c,vec4(top,1.),tp);
+              gl=1.-step(.5,c.a);
+              li=0.;
+              float d=texture2D(noise,op.xy*.23+op.z*.1).g;
+              c.rgb*=1.-.34*smoothstep(.55,.0,op.y)*smoothstep(.3,.7,d);
+              diffuseColor.rgb*=gl>.5?vec3(.03,.045,.05):c.rgb;
+            }
+          `,
         )
         .replace(
           '#include <color_fragment>',
