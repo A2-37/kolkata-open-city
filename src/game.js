@@ -1017,7 +1017,7 @@ export class Game {
     await this.inTaxi();
     const w = this.spot.writers;
     let tea = 1,
-      T = 280;
+      T = 360;
     const c = this.taxi;
     let pv = c.vf,
       ph = c.yr;
