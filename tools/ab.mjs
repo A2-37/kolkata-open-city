@@ -1,22 +1,7 @@
 // two builds, same spots, alternating, median frame time. node tools/ab.mjs low|high urlA urlB
-import puppeteer from 'puppeteer-core';
-import fs from 'fs';
-const exe = [
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-].find(fs.existsSync);
+import { launch } from './browser.mjs';
 const [, , q = 'low', A = 'http://localhost:4199/', B = 'http://localhost:5178/', gpu] = process.argv;
-const b = await puppeteer.launch({
-  executablePath: exe,
-  headless: 'new',
-  args: [
-    '--use-angle=d3d11',
-    '--enable-gpu',
-    '--window-size=1280,720',
-    '--mute-audio',
-    ...(gpu ? ['--force_high_performance_gpu'] : []),
-  ],
-});
+const b = await launch({ integrated: !gpu, args: ['--window-size=1280,720'] });
 const open = async u => {
   const p = await b.newPage();
   await p.setViewport({ width: 1280, height: 720 });

@@ -1,15 +1,8 @@
 // node tools/roads.mjs : lists every spot where a wall stands in a drivable road
-import puppeteer from 'puppeteer-core';
-const b = await puppeteer.launch({
-  executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  headless: 'new',
-  args: ['--use-angle=d3d11', '--force_high_performance_gpu'],
-  defaultViewport: { width: 320, height: 180 },
-  protocolTimeout: 90000,
-});
-const p = await b.newPage();
-await p.goto('http://localhost:5178/?test&q=low');
-await p.waitForFunction('window.K&&document.body.classList.contains("ready")', { timeout: 60000 });
+import { launch, serve, openGame } from './browser.mjs';
+const stop = await serve();
+const b = await launch({ defaultViewport: { width: 320, height: 180 } });
+const p = await openGame(b);
 console.log(
   await p.evaluate(() => {
     const G = K.geo,
@@ -65,3 +58,5 @@ console.log(
   }),
 );
 await b.close();
+await stop();
+process.exit(0);

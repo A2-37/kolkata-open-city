@@ -1,20 +1,12 @@
 // where the frame goes: GPU-synchronised cost of each part, at one spot
-import puppeteer from 'puppeteer-core';
-import fs from 'fs';
-const exe = [
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-].find(fs.existsSync);
-const b = await puppeteer.launch({
-  executablePath: exe,
-  headless: 'new',
-  args: ['--use-angle=d3d11', '--enable-gpu', '--window-size=1280,720', '--mute-audio'],
-});
+import { launch, serve, URL_BASE } from './browser.mjs';
+const stop = process.argv[3] ? async () => {} : await serve();
+const b = await launch({ integrated: true, args: ['--window-size=1280,720'] });
 const p = await b.newPage();
 await p.setViewport({ width: 1280, height: 720 });
 p.on('pageerror', e => console.log('PAGE', e.message));
 const t0 = Date.now();
-await p.goto((process.argv[3] || 'http://localhost:5178/') + '?test&q=' + (process.argv[2] || 'high'), {
+await p.goto((process.argv[3] || URL_BASE) + '?test&q=' + (process.argv[2] || 'high'), {
   waitUntil: 'domcontentloaded',
 });
 await p.waitForFunction(() => window.K?.start, { timeout: 45000 });
@@ -115,3 +107,5 @@ console.log(
   ),
 );
 await b.close();
+await stop();
+process.exit(0);

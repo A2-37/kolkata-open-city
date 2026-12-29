@@ -1,32 +1,23 @@
 // node tools/film.mjs outDir shots [test] : films scripted shots frame by frame from the dev server
 // shots is a list like 0,1,2. With "test" it keeps three stills per shot. tools/score.mjs shares BAR and SHOTS.
-import puppeteer from 'puppeteer-core';
 import fs from 'fs';
+import { launch, serve, openGame } from './browser.mjs';
 import { BAR, SHOTS } from './shots.mjs';
 const [, , out, list, test] = process.argv,
   W = 1920,
   H = 1080,
   FPS = 60;
 fs.mkdirSync(out, { recursive: true });
-const b = await puppeteer.launch({
-  executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  headless: 'new',
-  args: [
-    '--use-angle=d3d11',
-    '--force_high_performance_gpu',
-    '--ignore-gpu-blocklist',
-    `--window-size=${W},${H}`,
-  ],
+const stop = await serve();
+const b = await launch({
+  args: [`--window-size=${W},${H}`],
   defaultViewport: { width: W, height: H },
   protocolTimeout: 120000,
 });
 for (const i of list.split(',').map(Number)) {
   const S = SHOTS[i],
     n = Math.round(BAR * S.bars * FPS) + (i < SHOTS.length - 1 ? 0 : 30),
-    p = await b.newPage();
-  p.on('pageerror', e => console.log(S.id, 'PAGEERR', e.message));
-  await p.goto('http://localhost:5178/?film&q=high', { waitUntil: 'domcontentloaded' });
-  await p.waitForFunction('window.K&&document.body.classList.contains("ready")', { timeout: 90000 });
+    p = await openGame(b, 'film&q=high');
   await p.evaluate(async () => {
     const G = await import('/src/game.js'),
       T = await import('/src/story.js');
@@ -114,3 +105,5 @@ for (const i of list.split(',').map(Number)) {
   await p.close();
 }
 await b.close();
+await stop();
+process.exit(0);

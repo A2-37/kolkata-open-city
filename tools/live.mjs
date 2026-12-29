@@ -1,19 +1,7 @@
 // node tools/live.mjs out url : plays the built game with real key presses on desktop, then touch on a phone
-import puppeteer from 'puppeteer-core';
+import { launch } from './browser.mjs';
 const [, , out, url] = process.argv;
-const b = await puppeteer.launch({
-  executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  headless: 'new',
-  args: [
-    '--use-angle=d3d11',
-    '--enable-gpu',
-    '--force_high_performance_gpu',
-    '--force_high_performance_gpu',
-    '--ignore-gpu-blocklist',
-    '--autoplay-policy=no-user-gesture-required',
-  ],
-  protocolTimeout: 120000,
-});
+const b = await launch();
 const go = async (name, vp) => {
   const p = await b.newPage();
   await p.setViewport(vp);

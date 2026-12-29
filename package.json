@@ -7,7 +7,11 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "data": "node tools/build-data.mjs"
+    "data": "node tools/build-data.mjs",
+    "format": "prettier --write .",
+    "lint": "eslint . && prettier --check .",
+    "test": "node tools/test.mjs",
+    "shot": "node tools/shot.mjs"
   },
   "dependencies": {
     "@fontsource/baloo-da-2": "^6.0.1",
@@ -26,5 +30,18 @@
     "prettier": "^3.10.3",
     "puppeteer-core": "^26.3.0",
     "vite": "^8.4.6"
+  },
+  "license": "MIT",
+  "description": "An open-world story game set in central Kolkata during Durga Puja",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/debojyoti10CC/kolkata-open-city.git"
+  },
+  "homepage": "https://kolkata-open-city.vercel.app",
+  "bugs": {
+    "url": "https://github.com/debojyoti10CC/kolkata-open-city/issues"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

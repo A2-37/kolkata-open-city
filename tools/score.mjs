@@ -1,14 +1,11 @@
 // node tools/score.mjs out.wav : renders the film's soundtrack with the game's own synth
-import puppeteer from 'puppeteer-core';
 import fs from 'fs';
+import { launch, serve, URL_BASE } from './browser.mjs';
 import { BAR, SHOTS } from './shots.mjs';
-const b = await puppeteer.launch({
-    executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    headless: 'new',
-    protocolTimeout: 120000,
-  }),
+const stop = await serve();
+const b = await launch(),
   p = await b.newPage();
-await p.goto('http://localhost:5178/src/story.js');
+await p.goto(URL_BASE + 'src/story.js');
 let at = 0;
 const T = {};
 for (const s of SHOTS) {
@@ -204,3 +201,5 @@ h.write('data', 36);
 h.writeUInt32LE(d.length, 40);
 fs.writeFileSync(process.argv[2], Buffer.concat([h, d]));
 console.log(at, 'bars', (d.length / 192000).toFixed(2) + 's');
+await stop();
+process.exit(0);

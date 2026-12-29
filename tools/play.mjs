@@ -1,18 +1,14 @@
-// node tools/play.mjs m1 m2 ... : an autopilot plays the named missions without drawing
-import puppeteer from 'puppeteer-core';
-const b = await puppeteer.launch({
-  executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  headless: 'new',
-  args: ['--use-angle=d3d11', '--force_high_performance_gpu'],
-  defaultViewport: { width: 320, height: 180 },
-  protocolTimeout: 170000,
-});
+// node tools/play.mjs m1 m2 ... : an autopilot plays the named missions without drawing. No names plays all six.
+// SEED=2 changes the traffic
+import { launch, serve, openGame } from './browser.mjs';
+const names = process.argv.slice(2);
+const ids = names.length ? names : ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'];
+const stop = await serve();
+const b = await launch({ defaultViewport: { width: 320, height: 180 } });
+let failed = 0;
 await Promise.all(
-  process.argv.slice(2).map(async id => {
-    const p = await b.newPage();
-    p.on('pageerror', e => console.log(id, 'PAGEERR', e.stack?.slice(0, 500)));
-    await p.goto('http://localhost:5178/?test&q=low');
-    await p.waitForFunction('window.K&&document.body.classList.contains("ready")', { timeout: 120000 });
+  ids.map(async id => {
+    const p = await openGame(b, 'test&q=low', { seed: +process.env.SEED || 1 });
     const r = await p.evaluate(async id => {
       const { Pilot } = await import('/src/game.js'),
         { MISSIONS } = await import('/src/story.js');
@@ -40,8 +36,7 @@ await Promise.all(
       let pl = null,
         key = '',
         hits = 0,
-        log = [],
-        stuck = 0;
+        log = [];
       g.drive = c => {
         if (!c || !g.goal || !g.route?.length) return [0, 0, false];
         const k = g.goal.x + ',' + g.goal.z + c.kind;
@@ -69,7 +64,7 @@ await Promise.all(
       };
       const t0 = performance.now();
       let i = 0;
-      for (; i < 30 * 900 && performance.now() - t0 < 50000; i++) {
+      for (; i < 30 * 900 && performance.now() - t0 < 140000; i++) {
         g.update(1 / 30);
         if (g.p.car?.hit > 2.2 && g.goal) {
           hits++;
@@ -96,7 +91,15 @@ await Promise.all(
         toasts: toasts.slice(-4),
       };
     }, id);
-    console.log(JSON.stringify(r));
+    const ok = r.done && !p.errors.length;
+    if (!ok) failed++;
+    console.log(
+      `${ok ? 'pass' : 'FAIL'}  mission ${id}: ${r.sec} s of game time, ${r.hits} knocks, ₹${r.money}`,
+    );
+    if (!ok) console.log(JSON.stringify(r, null, 1));
+    await p.close();
   }),
 );
 await b.close();
+await stop();
+process.exit(failed ? 1 : 0);

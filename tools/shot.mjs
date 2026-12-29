@@ -1,22 +1,10 @@
 // node tools/shot.mjs out "js to run" ... : renders the running dev server in GPU Chrome
-import cp from 'child_process';
-import puppeteer from 'puppeteer-core';
-import fs from 'fs';
+import { launch, serve, openGame } from './browser.mjs';
 const [, , out, ...js] = process.argv;
-const b = await puppeteer.launch({
-  executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  headless: 'new',
-  args: [
-    '--use-angle=d3d11',
-    '--enable-gpu',
-    '--force_high_performance_gpu',
-    '--force_high_performance_gpu',
-    '--ignore-gpu-blocklist',
-    '--window-size=1280,720',
-    '--autoplay-policy=no-user-gesture-required',
-  ],
+const stop = await serve();
+const b = await launch({
+  args: ['--window-size=1280,720'],
   defaultViewport: { width: +(process.env.W || 1280), height: +(process.env.H || 720) },
-  protocolTimeout: 170000,
 });
 const seen = new Set();
 const p = await b.newPage();
@@ -31,21 +19,8 @@ p.on('console', m => {
     }
   }
 });
-p.on('pageerror', e => console.log('PAGEERR', e.stack?.slice(0, 900)));
-{
-  const bad = (await import('fs'))
-    .readdirSync('src')
-    .filter(f => f.endsWith('.js'))
-    .filter(f => {
-      const r = cp.spawnSync(process.execPath, ['--check', 'src/' + f]);
-      if (r.status) console.log(String(r.stderr).slice(0, 500));
-      return r.status;
-    });
-  if (bad.length) process.exit(1);
-}
 const t0 = Date.now();
-await p.goto((process.env.U || 'http://localhost:5178/') + '?test&q=' + (process.env.Q || 'high'));
-await p.waitForFunction('window.K&&document.body.classList.contains("ready")', { timeout: 45000 });
+await openGame(b, 'test&q=' + (process.env.Q || 'high'), { page: p });
 console.log('boot', Date.now() - t0, await p.evaluate('K.gpu+" "+K.lv'));
 await p.evaluate(() => {
   window.run = (n, dt = 1 / 30) => {
@@ -79,3 +54,5 @@ console.log(
   })),
 );
 await b.close();
+await stop();
+process.exit(0);

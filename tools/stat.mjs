@@ -1,3 +1,4 @@
+// node tools/stat.mjs ../raw : counts what is in the downloaded map files
 import fs from 'fs';
 const d = process.argv[2];
 for (const f of ['roads', 'areas', 'buildings', 'places']) {
@@ -40,7 +41,7 @@ for (const f of ['roads', 'areas', 'buildings', 'places']) {
           e.tags.name,
         )
       ) {
-        const g = (e.geometry || e.members?.find(m => m.geometry)?.geometry)[0];
+        const g = (e.geometry || e.members.find(m => m.geometry).geometry)[0];
         console.log(
           e.type,
           e.id,

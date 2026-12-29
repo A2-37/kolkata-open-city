@@ -20,7 +20,12 @@ const PLACES = {
     '/Applications/Chromium.app/Contents/MacOS/Chromium',
     '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
   ],
-  linux: ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'],
+  linux: [
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ],
 };
 
 function findChrome() {
@@ -32,23 +37,27 @@ function findChrome() {
   return found;
 }
 
-function gpuArgs() {
+function gpuArgs(integrated) {
   if (process.env.SOFTWARE_GL || process.env.CI)
     return ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
-  const args = ['--enable-gpu', '--ignore-gpu-blocklist', '--force_high_performance_gpu'];
+  const args = ['--enable-gpu', '--ignore-gpu-blocklist'];
+  if (!integrated) args.push('--force_high_performance_gpu');
   if (process.platform == 'win32') args.push('--use-angle=d3d11');
   return args;
 }
 
-/** Starts Chrome without a window. `args` are added to the ones that pick the graphics chip. */
-export function launch({ args = [], ...options } = {}) {
+/**
+ * Starts Chrome without a window. `args` are added to the ones that pick the graphics chip.
+ * `integrated` stays on the slower chip of a laptop that has two, which is what most players get.
+ */
+export function launch({ args = [], integrated = false, ...options } = {}) {
   if (process.env.CI) args = ['--no-sandbox', ...args];
   return puppeteer.launch({
     executablePath: findChrome(),
     headless: 'new',
     protocolTimeout: 170000,
     ...options,
-    args: [...gpuArgs(), '--mute-audio', ...args],
+    args: [...gpuArgs(integrated), '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...args],
   });
 }
 
@@ -68,9 +77,21 @@ export async function serve() {
   return () => server.close();
 }
 
-/** Opens the game and waits until it is ready. `query` is the part of the address after the question mark. */
-export async function openGame(browser, query = 'test&q=low', { page, timeout = 120000 } = {}) {
+/**
+ * Opens the game and waits until it is ready. `query` is the part of the address after the question mark.
+ * `seed` fixes the dice, so that traffic and weather are the same on every run.
+ */
+export async function openGame(browser, query = 'test&q=low', { page, timeout = 120000, seed = 1 } = {}) {
   const p = page || (await browser.newPage());
+  await p.evaluateOnNewDocument(s => {
+    let a = s * 7919;
+    Math.random = () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }, seed);
   p.errors = [];
   p.on('pageerror', e => {
     if (p.errors.includes(e.message)) return;
