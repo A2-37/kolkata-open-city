@@ -134,10 +134,10 @@ export class Sound {
     } else s(this.eng.g.gain, 0);
     s(this.skid.g.gain, o.skid * 0.22);
     s(this.rain.g.gain, o.rain * 0.2);
-    s(this.wind.g.gain, Math.min(0.2, v * 0.005));
-    s(this.city.g.gain, 0.05 + 0.02 * (1 - o.rain));
+    s(this.wind.g.gain, Math.max(Math.min(0.2, v * 0.005), (o.rail || 0) * 0.014));
+    s(this.city.g.gain, o.under ? 0.014 : 0.05 + 0.02 * (1 - o.rain));
     const near = o.puja;
-    this.mus.gain.setTargetAtTime(0.14 + near * 0.62, t, 0.5);
+    this.mus.gain.setTargetAtTime(o.under ? 0 : 0.14 + near * 0.62, t, 0.5);
     // ---- line up the drum pulses a little before they are due
     while (this.nextB < t + 0.15) {
       this.dhak(this.nextB, this.beat++);
@@ -263,6 +263,19 @@ export class Sound {
       o.start(t);
       o.stop(t + 0.35);
     }
+  }
+  /** Metro wheels over a rail joint, twice. v: speed in m/s. */
+  clack(v) {
+    if (!this.on) return;
+    const t = this.c.currentTime;
+    for (const d of [0, 0.11]) this.hit(t + d, 110, 55, 0.07, 0.05 + v * 0.006, this.m);
+  }
+  /** Two notes before a metro station. */
+  chime() {
+    if (!this.on) return;
+    const t = this.c.currentTime;
+    this.bell(t, 988, 0.7, 0.12, this.m);
+    this.bell(t + 0.28, 784, 1, 0.12, this.m);
   }
   /** Wheels over a kerb or a speed breaker. v: how hard, m/s. */
   thump(v) {

@@ -25,6 +25,8 @@ import { Sound } from './audio.js';
 import { $, PLACES, mini, Map as PaperMap, drawMap } from './ui.js';
 import { MISSIONS, LINES, DAYS } from './story.js';
 import { glowTex } from './textures.js';
+import { ready, isReady } from './outer.js';
+import { Metro } from './metro.js';
 // KEY: the name of the saved game in the browser. cl keeps a number between two limits.
 // ang brings an angle into -PI..PI
 const KEY = 'kolkata-open-city',
@@ -48,10 +50,11 @@ export class Game {
   /** scene, cam and env come from main.js. Q holds the detail settings, such as Q.people and Q.cars. */
   constructor(scene, cam, env, Q) {
     Object.assign(this, { scene, cam, env, Q });
-    this.ppl = new People(scene, Q.people + 60);
+    this.ppl = new People(scene, Q.people + 100);
     this.p = new Player(this, this.ppl);
     this.tr = new Traffic(scene, Q.cars);
     this.crowd = new Crowd(this.ppl, Q.people);
+    this.metro = new Metro(this);
     this.snd = new Sound();
     this.tr.honk = a => {
       if (Math.hypot(a.x - this.p.pos.x, a.z - this.p.pos.z) < 50) this.snd.horn(a.kind);
@@ -576,8 +579,13 @@ export class Game {
       }
       if (c == 'KeyF') this.useCar();
       if (c == 'KeyE') this.act();
-      if (c == 'KeyH') this.beep();
-      if (c == 'KeyC') this.p.view ^= 1;
+      if (this.p.metro) {
+        if (c == 'Space') this.metro.space();
+        if (c == 'KeyC') this.metro.keyC();
+      } else {
+        if (c == 'KeyH') this.beep();
+        if (c == 'KeyC') this.p.view ^= 1;
+      }
       if (c == 'KeyR') this.unstick();
       if (c == 'KeyX' && this.m) this.giveUp();
       if (c == 'KeyT') {
@@ -669,9 +677,11 @@ export class Game {
         n.style.transform = '';
       };
       for (const b of D.querySelectorAll('#pad button')) {
-        const c = b.dataset.k;
+        // in the metro the horn button changes the view instead. The key let go is always the one that went down
+        let c = b.dataset.k;
         b.onpointerdown = e => {
           e.preventDefault();
+          c = b.dataset.k;
           dispatchEvent(new KeyboardEvent('keydown', { code: c }));
         };
         b.onpointerup = b.onpointercancel = () => dispatchEvent(new KeyboardEvent('keyup', { code: c }));
@@ -832,6 +842,7 @@ export class Game {
     const H = h ?? Math.atan2(-q.hz, q.hx);
     this.p.leave();
     this.p.tram = null;
+    this.metro.quit();
     c.x = q.x + q.hz * o;
     c.z = q.z - q.hx * o;
     c.h = Math.atan2(-q.hz, q.hx);
@@ -844,12 +855,24 @@ export class Game {
     this.clear(c.x, c.z, 14);
     this.reroute();
   }
+  /** The same from the map. Far away, the screen goes dark until the streets there are drawn. */
+  async travel(x, z) {
+    if (isReady(x, z)) return this.warp(x, z);
+    await this.fade(async () => {
+      this.warp(x, z);
+      await ready(x, z);
+    });
+  }
   /** Removes traffic within r metres of x, z. */
   clear(x, z, r) {
     for (const a of [...this.tr.a]) if (Math.hypot(a.x - x, a.z - z) < r) this.tr.drop(a);
   }
   /** The R key: back to the nearest road. */
   unstick() {
+    if (this.p.metro) {
+      this.metro.leave();
+      return;
+    }
     const m = this.me(),
       q = nearRoad(m.x, m.z, 3);
     if (this.p.car) {
@@ -1571,6 +1594,7 @@ export class Game {
   useCar() {
     const p = this.p;
     if (this.freeze || this.talkP) return;
+    if (p.metro) return this.metro.keyF();
     if (p.tram) {
       const c = p.tram.cars[0];
       p.tram = null;
@@ -1611,6 +1635,12 @@ export class Game {
   act() {
     const p = this.p;
     if (this.talkP || this.busy) return;
+    if (p.metro) return void (p.metro.st && this.metro.leave());
+    const d = this.metro.door();
+    if (d) {
+      if (this.free()) this.metro.enter(d);
+      return;
+    }
     if (
       this.next &&
       !this.m &&
@@ -1817,13 +1847,19 @@ export class Game {
         if (Math.random() < dt * 34)
           this.puff(bx + (Math.random() - 0.5), bz + (Math.random() - 0.5), 0.55, 0.2 + 0.3 * c.skid);
       }
-    } else if (!p.tram && this.running)
+    } else if (!p.tram && !p.metro && this.running)
       p.walk(
         dt,
         mx,
         my,
         k.has('ShiftLeft') || k.has('ShiftRight') || Math.hypot(this.touch.x, this.touch.y) > 0.92,
       );
+    this.metro.update(
+      dt,
+      mx,
+      my,
+      k.has('ShiftLeft') || k.has('ShiftRight') || Math.hypot(this.touch.x, this.touch.y) > 0.92,
+    );
     // ---- your other cars: Montu's has a Pilot (ap), the rest roll to a stop
     for (const c of this.cars)
       if (c !== p.car) {
@@ -1847,7 +1883,12 @@ export class Game {
     // ---- traffic and people. mv is what walkers jump away from
     const m = this.me();
     const obs = this.obs();
-    this.tr.update(dt, m.x, m.z, p.car || p.tram ? obs : [...obs, { x: p.x, z: p.z, L: 0.8, W: 0.8 }]);
+    this.tr.update(
+      dt,
+      m.x,
+      m.z,
+      p.car || p.tram || p.metro ? obs : [...obs, { x: p.x, z: p.z, L: 0.8, W: 0.8 }],
+    );
     const mv = [
       ...this.tr.a.map(a => ({ x: a.x, z: a.z, v: a.sp, rad: a.d.W * 0.75 })),
       ...this.cars.map(c => ({ x: c.x, z: c.z, v: c.vf, rad: c.W * 0.9 + Math.abs(c.vf) * 0.06 })),
@@ -1874,6 +1915,7 @@ export class Game {
         this.near.d < (this.near.i == 11 || this.near.i == 7 ? 150 : 95) &&
         !this.near.seen &&
         !this.busy &&
+        !p.metro &&
         !this.m &&
         !this.fare
       )
@@ -1991,7 +2033,14 @@ export class Game {
       l.position.set(c.x + fx * c.L * 0.48 - fz * s * 0.55, 0.85, c.z + fz * c.L * 0.48 + fx * s * 0.55);
       l.target.position.set(c.x + fx * 18 - fz * s * 1.3, 0, c.z + fz * 18 + fx * s * 1.3);
     });
-    if (this.pl.length && U.night.value > 0.05) {
+    if (this.p.metro) {
+      // above the street the lamps are in the roof of the platform or of the coach
+      this.pl.forEach((l, i) => {
+        const o = this.metro.lamp(i - (this.pl.length - 1) / 2);
+        l.position.set(o.x, o.y, o.z);
+        l.intensity = this.metro.under ? 0 : U.night.value * (this.p.metro.st ? 60 : 8);
+      });
+    } else if (this.pl.length && U.night.value > 0.05) {
       // look for the nearest lamps only now and then. Each is [x, z, heading, road class, 1 if it has three globes]
       this.lt = (this.lt || 0) + 1;
       if (this.lt % 12 == 1 && this.lamps) {
@@ -2059,7 +2108,7 @@ export class Game {
       this.cam.fov = p.fov;
       this.cam.updateProjectionMatrix();
     }
-    p.camera(this.cam, dt, this.lx, this.ly);
+    if (!this.metro.camera(this.cam, this.lx, this.ly)) p.camera(this.cam, dt, this.lx, this.ly);
     this.lx = this.ly = 0;
   }
   /** Everything drawn over the world: beacon, arrows, small map, speed, street name and key hints. */
@@ -2136,7 +2185,7 @@ export class Game {
         marks: this.marks(),
         head: this.heading() - be,
       });
-    const c = p.car;
+    const c = p.car || (p.metro && !p.metro.st && { vf: this.metro.now.v });
     $('#dial').hidden = !c;
     if (c) {
       const v = Math.round(Math.abs(c.vf) * 3.6);
@@ -2146,14 +2195,19 @@ export class Game {
     // ---- street name and key hints
     if (this.ht % 10 == 0) {
       const q = nearRoad(m.x, m.z, 5);
-      const n = q?.r.b ? 'Howrah Bridge' : (q?.d < 25 && q.r.n) || this.wn || '';
+      const n = p.metro
+        ? this.metro.label()
+        : q?.r.b
+          ? 'Howrah Bridge'
+          : (q?.d < 25 && q.r.n) || this.wn || '';
       if (n != this.wn) {
         this.wn = n;
         $('#street').textContent = n;
       }
       let h = '';
       const K = (a, b) => `<span><kbd>${a}</kbd>${b}</span>`;
-      if (!this.busy) {
+      if (!this.busy && !this.talkP) h = this.metro.hints(K);
+      if (!this.busy && !p.metro) {
         const nx =
           this.next &&
           !this.m &&
@@ -2177,6 +2231,12 @@ export class Game {
       if (h != this._p) {
         this._p = h;
         $('#prompt').innerHTML = h;
+      }
+      const w = this.metro.pad();
+      if (w.join() != this._w) {
+        this._w = w.join();
+        document.querySelectorAll('#pad button').forEach((b, i) => (b.textContent = w[i]));
+        document.querySelectorAll('#pad button')[2].dataset.k = p.metro ? 'KeyC' : 'KeyH';
       }
     }
     // ---- distance to the goal
@@ -2234,13 +2294,17 @@ export class Game {
   /** Tells the sound what is going on. */
   sound() {
     const c = this.p.car;
+    const m = this.p.metro,
+      u = this.metro.under;
     this.snd.frame({
+      under: u,
+      rail: m && !m.st ? this.metro.now.v : 0,
       car: !!c && !this.paused,
       v: c?.vf || 0,
       thr: c && (this.keys.has('KeyW') || this.keys.has('ArrowUp')) ? 1 : 0,
       skid: c?.skid || 0,
-      rain: U.rain.value,
-      puja: this.puja || 0,
+      rain: u ? 0 : U.rain.value,
+      puja: u ? 0 : this.puja || 0,
       big: c && c.L > 5,
     });
   }

@@ -7,6 +7,7 @@ const PARTS = {
   walk: ['walk.mjs'],
   feel: ['feel.mjs'],
   rides: ['side.mjs'],
+  metro: ['ride.mjs'],
   missions: ['play.mjs'],
 };
 const wanted = process.argv.slice(2);

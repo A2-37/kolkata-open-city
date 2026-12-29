@@ -39,6 +39,7 @@ import { makeEnv, U } from './env.js';
 import { noiseTex } from './textures.js';
 import { buildCity, updateCity, cityLights, G as CG } from './city.js';
 import { buildLandmarks, landLights, L } from './landmarks.js';
+import * as Outer from './outer.js';
 import { vehLights } from './vehicles.js';
 import { Game } from './game.js';
 import { $ } from './ui.js';
@@ -307,6 +308,7 @@ async function boot() {
     const sr = Q.shadowR;
     foc.set(cam.position.x + f3.x * sr * 0.62, 0, cam.position.z + f3.z * sr * 0.62);
     env.set(dt, cam, foc);
+    g.metro.light(env);
     cityLights();
     landLights();
     vehLights();
@@ -317,6 +319,7 @@ async function boot() {
       Q.det,
       o.film ? 40 : 1,
     );
+    Outer.updateOuter(cam.position.x, cam.position.z);
     g.hud(dt);
     g.sound();
     bloom.intensity = 0.42 + U.night.value * 0.45;
@@ -332,15 +335,17 @@ async function boot() {
     renderer.shadowMap.needsUpdate = !!o.film || nf % 2 == 0;
     // ---- mirror image: at street level when it is wet, at river level (-3.6 m) near water
     const rv = nearRiver(cam.position);
-    if (Q.refl && (U.wet.value > 0.03 || rv)) {
+    if (Q.refl && !g.metro.under && (U.wet.value > 0.03 || rv)) {
       env.mirror(cam, U.wet.value > 0.25 ? 0 : rv ? -3.6 : 0, [
         ...CG.ground,
-        CG.water,
+        ...CG.water,
         g.beacon,
         g.arrows,
         g.smoke,
       ]);
     } else U.reflOn.value = 0;
+    // so close to its walls, shading in the corners of a coach turns into smudges
+    if (ao) ao.enabled = !(g.p.metro && !g.p.metro.st && !g.p.metro.out);
     comp.render(dt);
     nf++;
   }
@@ -356,7 +361,27 @@ async function boot() {
     );
   };
   Object.assign(window, {
-    K: { geo: Geo, ao, sp, CG, g, env, scene, cam, renderer, frame, U, L, M, Q, lv, gpu, comp, size },
+    K: {
+      geo: Geo,
+      outer: Outer,
+      ao,
+      sp,
+      CG,
+      g,
+      env,
+      scene,
+      cam,
+      renderer,
+      frame,
+      U,
+      L,
+      M,
+      Q,
+      lv,
+      gpu,
+      comp,
+      size,
+    },
   });
   title(0);
   env.set(0, cam, new THREE.Vector3());
@@ -375,6 +400,11 @@ async function boot() {
   PT.push(['detail', Math.round(performance.now() - pt)]);
   frame(1 / 60);
   PT.push(['frame', Math.round(performance.now() - pt)]);
+  // the rest of the city: players get it a moment after the title appears, scripts wait for it
+  const more = () => Outer.startOuter(scene, Q).catch(e => console.warn('No outer city:', e));
+  if (q.has('film') || q.has('test')) await more();
+  else setTimeout(more, 300);
+  PT.push(['outer', Math.round(performance.now() - pt)]);
   prog(1);
   document.body.classList.add('ready');
   $('#go').hidden = false;

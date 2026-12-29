@@ -295,6 +295,9 @@ export class Player {
     this.v = 0;
     this.car = null;
     this.tram = null;
+    // in the metro: see src/metro.js. y is the height of your feet, 0 in the street
+    this.metro = null;
+    this.y = 0;
     this.cy = 0;
     this.cp = 0.16;
     this.cd = 6.2;
@@ -419,7 +422,7 @@ export class Player {
       dist = 3.7;
       tx = this.x - Math.cos(this.yaw) * 0.45;
       tz = this.z + Math.sin(this.yaw) * 0.45;
-      ty = 1.5;
+      ty = 1.5 + this.y;
       if (this.v > 1 && !lx) {
         const d = ang(this.r - this.yaw);
         if (Math.abs(d) < 2.2) this.yaw += d * Math.min(1, dt * 0.9);
@@ -430,7 +433,8 @@ export class Player {
     const dx = Math.sin(yaw),
       dz = Math.cos(yaw),
       hd = dist * Math.cos(this.cp);
-    const w = ray(tx, tz, dx, dz, hd + 0.5) - 0.45,
+    const w =
+        (this.metro ? this.G.metro.room(tx, tz, dx, dz, hd + 0.5) : ray(tx, tz, dx, dz, hd + 0.5)) - 0.45,
       d = Math.max(0.9, Math.min(hd, w));
     const Y = ty + Math.sin(this.cp) * dist + (hd - d) * 0.18;
     // ---- glide there, or jump if it is more than 30 m away
@@ -440,7 +444,7 @@ export class Player {
     if (!dt || this.cam.distanceToSquared({ x: px, y: Y, z: pz }) > 900) this.cam.set(px, Y, pz);
     else {
       this.cam.x += (px - this.cam.x) * k;
-      this.cam.y += (Math.max(0.35, Y) - this.cam.y) * k;
+      this.cam.y += (Math.max(this.y + 0.35, Y) - this.cam.y) * k;
       this.cam.z += (pz - this.cam.z) * k;
     }
     cam.position.copy(this.cam);

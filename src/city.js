@@ -10,21 +10,28 @@
 // A building b has: p outline as x, z, x, z.., f floors, s style (0..7, see F in textures.js), h height,
 // c centre, r radius, i index, st chance of shops if it stands on a street.
 //
+// The city is drawn in parts. A part W is { roads, bl, green, pitch, water, land, tram, rail, near, own }: the first map
+// is one part (M itself), and src/outer.js makes one for every square kilometre outside it. near = the roads of the part
+// and its neighbours, own(node) = does this part draw the corner at that node.
+//
 // Short names: P, N, C, I = lists of positions, normals, colours and triangle indices being filled,
 // ax, az, bx, bz = the two ends of a segment, dx, dz = unit direction along it, l = its length,
 // nx, nz = unit direction out of a wall, by = Map of things grouped by grid square, U = shared shader values.
 import * as THREE from 'three';
 import earcut from 'earcut';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { M, hash, nearRoad, onRoad, onBridge, BR, inside } from './geo.js';
+import { M, hash, nearRoad, onRoad, onBridge, BR, inside, cutEdge } from './geo.js';
 import { U } from './env.js';
 import { facades, signAtlas, leafTex, frondTex, glowTex } from './textures.js';
 /**
- * Shared objects. ground: street meshes, water: the river, lamps: list of street lamps,
+ * Shared objects. ground: street meshes, water: the river and all ponds, lamps: list of street lamps,
  * lit, pool, sign: materials that glow at night, still: group that holds the whole city,
  * lite: true when the quality level has no reflections, which also picks a simpler ground material.
  */
-export const G = { ground: [], water: null, lamps: [], lit: null };
+export const G = { ground: [], water: [], lamps: [], lit: null };
+// things that all parts share, made the first time they are needed
+const made = {},
+  once = (k, f) => made[k] || (made[k] = f());
 /** Flat mesh at height y from polygons. Each polygon is a list of rings: the outline first, then holes. */
 const flat = (polys, y, k = 1) => {
   const P = [],
@@ -290,12 +297,12 @@ const disc = (P, I, x, z, r, n = 10) => {
 };
 /** Points [x, z] of a road. */
 const pts = r => r.nd.map(n => [M.nodes[n * 2], M.nodes[n * 2 + 1]]);
-/**
- * Rounded kerb corners wherever two streets meet at an angle.
+/*
+ * W.fil: rounded kerb corners of a part, wherever two streets meet at an angle.
  * x, z: the sharp corner. T: metres from there to where the curve starts. R, cx, cz: radius and centre.
  * a0, da: start angle and sweep in radians. arc: points on the curve. k: true if it gets a painted kerb.
  */
-export const FIL = [];
+
 // the same corners by 16 m grid square, for quick lookup
 const FG = new Map();
 const fkey = (x, z) => Math.floor(x / 16) + ',' + Math.floor(z / 16);
@@ -307,17 +314,19 @@ const nearFil = (x, z) => {
         if (Math.hypot(f.x - x, f.z - z) < f.T + 0.4) return true;
   return false;
 };
-/** Fills FIL: finds every junction of three or more road arms and rounds the corners between neighbours. */
-function fillets(jn) {
+/** Fills W.fil: finds every junction of three or more road arms and rounds the corners between neighbours. */
+function fillets(W) {
+  W.fil = [];
   // at: node number -> arms leaving it. a is the direction of the arm in radians, w half the road width.
   const at = new Map();
-  for (const r of M.roads) {
+  for (const r of W.near || W.roads) {
     if (r.b || r.c > 4 || r.w < 4) continue;
     for (let i = 0; i < r.nd.length; i++)
       for (const j of [i - 1, i + 1]) {
         if (j < 0 || j >= r.nd.length) continue;
-        const a = r.nd[i],
-          b = r.nd[j],
+        const a = r.nd[i];
+        if (W.own && !W.own(a)) continue;
+        const b = r.nd[j],
           ax = M.nodes[a * 2],
           az = M.nodes[a * 2 + 1],
           dx = M.nodes[b * 2] - ax,
@@ -374,7 +383,7 @@ function fillets(jn) {
         arc.push([cx + Math.cos(u) * R, cz + Math.sin(u) * R]);
       }
       const f = { x, z, T, R, cx, cz, a0, da, arc, k: p.r.c <= 2 || q.r.c <= 2 };
-      FIL.push(f);
+      W.fil.push(f);
       const k = fkey(x, z);
       (FG.get(k) || FG.set(k, []).get(k)).push(f);
     }
@@ -434,62 +443,83 @@ const tiles = (g, S = 1500) => {
     return o;
   });
 };
+// Order of the layers, bottom first. The same for every part, so that parts can lie side by side.
+const LAYERS = [
+  'land',
+  'frame',
+  'green',
+  'pitch',
+  'bed',
+  'walk',
+  'road',
+  'iron',
+  'bwalk',
+  'deck',
+  'paint',
+  'yellow',
+  'rail',
+];
 // The layers all lie at street level. They go down after everything else, top layer first,
 // and the stencil lets each pixel be claimed once: no overdraw, no flicker, nothing shaded behind a building.
-/** Builds water, land, streets and road paint. */
-function ground(scene) {
-  let ord = -50;
-  // adds one layer. Each new layer is drawn before the older ones, so it wins the pixel.
-  const add = (g, kind) => {
-    const mt = groundMat(kind),
-      o = ord++ + 50;
-    mt.stencilWrite = true;
-    mt.stencilRef = 0;
-    mt.stencilFunc = THREE.EqualStencilFunc;
-    mt.stencilZPass = THREE.IncrementStencilOp;
-    for (const q of tiles(g)) {
-      const m = new THREE.Mesh(q, mt);
-      m.receiveShadow = true;
-      m.renderOrder = 60 - o;
-      m.matrixAutoUpdate = false;
-      scene.add(m);
-      G.ground.push(m);
-    }
-  };
+/** Adds geometry g as one layer of the ground. kind: a key of GF. Returns the meshes. */
+const layer = (scene, name, g, kind) => {
+  if (!g.index.count) return [];
+  const mt = once('layer ' + name, () => {
+    const m = groundMat(kind);
+    m.stencilWrite = true;
+    m.stencilRef = 0;
+    m.stencilFunc = THREE.EqualStencilFunc;
+    m.stencilZPass = THREE.IncrementStencilOp;
+    return m;
+  });
+  return tiles(g).map(q => {
+    const m = new THREE.Mesh(q, mt);
+    m.receiveShadow = true;
+    // each layer is drawn before the ones under it, so it wins the pixel
+    m.renderOrder = 58 - LAYERS.indexOf(name);
+    m.matrixAutoUpdate = false;
+    scene.add(m);
+    G.ground.push(m);
+    return m;
+  });
+};
+/** Water of W with its banks. */
+function waters(scene, W) {
   // water first, then the banks, then land painted over the top: no z-fighting anywhere
-  const wm = patch(
-    new THREE.MeshStandardMaterial({ color: 0x5b5a40, roughness: 0.12, side: THREE.DoubleSide }),
-    s => {
-      for (const k of ['noise', 'time', 'refl', 'reflM', 'reflOn', 'rain', 'night']) s.uniforms[k] = U[k];
-      s.vertexShader = s.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 wp;')
-        .replace(
-          '#include <begin_vertex>',
-          '#include <begin_vertex>\nwp=(modelMatrix*vec4(position,1.)).xyz;',
-        );
-      s.fragmentShader = s.fragmentShader
-        .replace(
-          '#include <common>',
-          `
+  const wm = once('water', () =>
+    patch(
+      new THREE.MeshStandardMaterial({ color: 0x5b5a40, roughness: 0.12, side: THREE.DoubleSide }),
+      s => {
+        for (const k of ['noise', 'time', 'refl', 'reflM', 'reflOn', 'rain', 'night']) s.uniforms[k] = U[k];
+        s.vertexShader = s.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 wp;')
+          .replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\nwp=(modelMatrix*vec4(position,1.)).xyz;',
+          );
+        s.fragmentShader = s.fragmentShader
+          .replace(
+            '#include <common>',
+            `
             #include <common>
             varying vec3 wp;
             uniform sampler2D noise;
             uniform float time,rain,night;
             ${REFL}vec3 gn;
           `,
-        )
-        .replace(
-          '#include <map_fragment>',
-          `
+          )
+          .replace(
+            '#include <map_fragment>',
+            `
             {
               float a=texture2D(noise,wp.xz/420.+time*.0004).r;
               diffuseColor.rgb=mix(vec3(.13,.125,.07),vec3(.20,.185,.11),a);
             }
           `,
-        )
-        .replace(
-          '#include <normal_fragment_maps>',
-          `
+          )
+          .replace(
+            '#include <normal_fragment_maps>',
+            `
             {
               vec2 p=wp.xz;
               vec2 a=texture2D(noise,p/31.+vec2(time*.012,time*.006)).rg,b=texture2D(noise,p/9.+vec2(-time*.02,time*.017)).gb,c=texture2D(noise,p/95.-time*.004).rg;
@@ -498,10 +528,10 @@ function ground(scene) {
               normal=normalize((viewMatrix*vec4(gn,0.)).xyz);
             }
           `,
-        )
-        .replace(
-          '#include <opaque_fragment>',
-          `
+          )
+          .replace(
+            '#include <opaque_fragment>',
+            `
             {
               vec3 V=normalize(cameraPosition-wp);
               float fr=.03+.97*pow(1.-max(dot(V,gn),0.),5.);
@@ -513,26 +543,27 @@ function ground(scene) {
             }
             #include <opaque_fragment>
           `,
-        );
-    },
-    'water',
+          );
+      },
+      'water',
+    ),
   );
-  const w = new THREE.Mesh(flat(M.water, 0), wm);
+  const w = new THREE.Mesh(flat(W.water, 0), wm);
   w.position.y = -3.6;
   w.renderOrder = 61;
-  ord++;
   w.frustumCulled = false;
   w.receiveShadow = true;
   scene.add(w);
-  G.water = w;
+  G.water.push(w);
   // ---- river banks: a wall 6 m down from every shore
   {
     const P = [],
       N = [],
       I = [];
-    for (const q of M.water)
+    for (const q of W.water)
       for (const r of q)
         for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+          if (cutEdge(r[i], r[i + 1], r[j], r[j + 1])) continue;
           const dx = r[i] - r[j],
             dz = r[i + 1] - r[j + 1],
             l = Math.hypot(dx, dz) || 1,
@@ -552,13 +583,46 @@ function ground(scene) {
       new THREE.MeshStandardMaterial({ color: 0x7d7263, roughness: 0.95, side: THREE.DoubleSide }),
     );
     m.renderOrder = 60;
-    ord++;
     m.frustumCulled = false;
     scene.add(m);
   }
-  add(flat(M.land, 0), 'dirt');
-  // ---- bare earth 2.6 km out from the map's edge on all four sides
+}
+/** Land, parks and railways of W: all that lies under the streets. */
+export function base(scene, W) {
+  waters(scene, W);
+  layer(scene, 'land', flat(W.land, 0), 'dirt');
+  layer(scene, 'green', flat(W.green, 0), 'grass');
+  layer(scene, 'pitch', flat(W.pitch, 0), 'pitch');
+  rails(scene, W);
+}
+/** Tram and railway tracks. The railway also gets a bed of dirt. */
+function rails(scene, W) {
+  const tP = [],
+    tI = [];
+  for (const t of W.tram) {
+    const p = [];
+    for (let i = 0; i < t.length; i += 2) p.push([t[i], t[i + 1]]);
+    for (const o of [-0.72, 0.72]) strip(tP, tI, p, o, 0.1);
+  }
+  const rb = [];
   {
+    const bP = [];
+    for (const t of W.rail) {
+      const p = [];
+      for (let i = 0; i < t.length; i += 2) p.push([t[i], t[i + 1]]);
+      strip(bP, rb, p, 0, 3);
+      for (const o of [-0.8, 0.8]) strip(tP, tI, p, o, 0.12);
+    }
+    layer(scene, 'bed', geo(bP, rb), 'dirt');
+  }
+  layer(scene, 'rail', geo(tP, tI), 'rail');
+}
+/** Streets and road paint of W. The first map also gets its edge and Howrah Bridge. */
+function ground(scene, W) {
+  const core = W === M,
+    add = (name, g, kind) => layer(scene, name, g, kind);
+  // ---- bare earth 2.6 km out from the map's edge on all four sides, until the outer city is there
+  if (core) {
     const e = 2600,
       [a, b, c, d] = M.b,
       P = [],
@@ -572,11 +636,9 @@ function ground(scene) {
     q(a - e, d + 39, c + e, d + e);
     q(a - e, b - 39, a - 39, d + 39);
     q(c + 39, b - 39, c + e, d + 39);
-    add(geo(P, I), 'dirt');
+    G.frame = add('frame', geo(P, I), 'dirt');
   }
-  add(flat(M.green, 0), 'grass');
-  add(flat(M.pitch, 0), 'pitch');
-  // ---- streets. Each pair is positions and indices: w footpath, r road, p white paint, y yellow paint, t rails
+  // ---- streets. Each pair is positions and indices: w footpath, r road, p white paint, y yellow paint
   const wP = [],
     wI = [],
     rP = [],
@@ -584,9 +646,7 @@ function ground(scene) {
     pP = [],
     pI = [],
     yP = [],
-    yI = [],
-    tP = [],
-    tI = [];
+    yI = [];
   // jn: node number at the end of a road -> widest road that ends there
   const jn = new Map();
   // lat holds two numbers per road vertex: metres from the centre line and half the road's width.
@@ -596,7 +656,7 @@ function ground(scene) {
       while (lat.length < (rP.length / 3) * 2) lat.push(v, h);
     };
   // footpaths first, and discs that fill the outside of bends
-  for (const r of M.roads) {
+  for (const r of W.roads) {
     if (r.b) continue;
     const p = pts(r),
       ww = walkW(r);
@@ -607,15 +667,15 @@ function ground(scene) {
         disc(rP, rI, M.nodes[r.nd[i] * 2], M.nodes[r.nd[i] * 2 + 1], r.w / 2, 12);
   }
   for (const [n, wd] of jn) disc(rP, rI, M.nodes[n * 2], M.nodes[n * 2 + 1], wd / 2);
-  fillets(jn);
-  for (const f of FIL) {
+  fillets(W);
+  for (const f of W.fil) {
     const b = rP.length / 3;
     rP.push(f.x, 0, f.z);
     for (const q of f.arc) rP.push(q[0], 0, q[1]);
     for (let i = 1; i < f.arc.length; i++) rI.push(b, b + i, b + i + 1);
   }
   tag(99, 0);
-  for (const r of M.roads) {
+  for (const r of W.roads) {
     if (r.b) continue;
     const h = r.w / 2,
       k = rP.length / 3;
@@ -639,7 +699,7 @@ function ground(scene) {
     YE = [yP, yI],
     // crossings made so far: [x, z, half width, dx, dz]
     zeb = [];
-  for (const r of M.roads) {
+  for (const r of W.roads) {
     if (r.c > 2 || r.w < 7 || r.b) continue;
     // two: both directions, big: wide enough for a double centre line, n: lanes (per direction if two)
     const p = pts(r),
@@ -746,7 +806,7 @@ function ground(scene) {
   {
     const P = [],
       I = [];
-    for (const r of M.roads) {
+    for (const r of W.roads) {
       if (r.c > 3 || r.b || r.w < 5) continue;
       const p = pts(r);
       for (let i = 1; i < p.length; i++) {
@@ -763,28 +823,11 @@ function ground(scene) {
     }
     jn.man = [P, I];
   }
-  // ---- tram and railway tracks. The railway also gets a bed of dirt.
-  for (const t of M.tram) {
-    const p = [];
-    for (let i = 0; i < t.length; i += 2) p.push([t[i], t[i + 1]]);
-    for (const o of [-0.72, 0.72]) strip(tP, tI, p, o, 0.1);
-  }
-  const rb = [];
-  {
-    const bP = [];
-    for (const t of M.rail) {
-      const p = [];
-      for (let i = 0; i < t.length; i += 2) p.push([t[i], t[i + 1]]);
-      strip(bP, rb, p, 0, 3);
-      for (const o of [-0.8, 0.8]) strip(tP, tI, p, o, 0.12);
-    }
-    add(geo(bP, rb), 'dirt');
-  }
-  add(geo(wP, wI), 'walk');
-  add(geo(rP, rI, { lat: [lat, 2] }), 'road');
-  add(geo(...jn.man), 'iron');
+  add('walk', geo(wP, wI), 'walk');
+  add('road', geo(rP, rI, { lat: [lat, 2] }), 'road');
+  add('iron', geo(...jn.man), 'iron');
   // ---- Howrah Bridge: footpaths, deck, lane marks every 8 m
-  {
+  if (core) {
     const P = [],
       I = [],
       d = BR.d;
@@ -798,7 +841,7 @@ function ground(scene) {
       0,
       BR.w,
     );
-    add(geo(P, I), 'walk');
+    add('bwalk', geo(P, I), 'walk');
     const P2 = [],
       I2 = [];
     strip(
@@ -811,7 +854,7 @@ function ground(scene) {
       0,
       17,
     );
-    add(geo(P2, I2), 'deck');
+    add('deck', geo(P2, I2), 'deck');
     for (let s = 0; s < BR.len; s += 8)
       for (const o of [-4.2, 0, 4.2]) {
         const x = BR.a[0] + d[0] * s,
@@ -828,15 +871,14 @@ function ground(scene) {
         );
       }
   }
-  add(geo(pP, pI), 'paint');
-  add(geo(yP, yI), 'yellow');
-  add(geo(tP, tI), 'rail');
+  add('paint', geo(pP, pI), 'paint');
+  add('yellow', geo(yP, yI), 'yellow');
 }
 /** Kerb stones in the city's blue and white, along main streets and round their corners. */
-function kerbs(scene) {
+function kerbs(scene, W) {
   // [x, z, heading, which of the two colours]
   const A = [];
-  for (const r of M.roads) {
+  for (const r of W.roads) {
     if (r.c > 2 || r.b) continue;
     const p = pts(r);
     let k = 0;
@@ -856,7 +898,7 @@ function kerbs(scene) {
       }
     }
   }
-  for (const f of FIL) {
+  for (const f of W.fil) {
     if (!f.k) continue;
     const n = Math.max(1, Math.round((Math.abs(f.da) * f.R) / 1.45));
     for (let i = 0; i < n; i++) {
@@ -872,8 +914,8 @@ function kerbs(scene) {
   return cells(
     scene,
     A,
-    new THREE.BoxGeometry(1.5, 0.22, 0.2).translate(0, 0.05, 0),
-    new THREE.MeshStandardMaterial({ roughness: 0.8 }),
+    once('kerb', () => new THREE.BoxGeometry(1.5, 0.22, 0.2).translate(0, 0.05, 0)),
+    once('kerbM', () => new THREE.MeshStandardMaterial({ roughness: 0.8 })),
     420,
     (a, o, c) => {
       o.position.set(a[0], 0, a[1]);
@@ -885,11 +927,11 @@ function kerbs(scene) {
   );
 }
 /** Speed breakers on the smaller streets: striped, and felt. */
-function breakers(scene) {
+function breakers(scene, W) {
   const A = [];
   // M.brk: 40 m grid square -> breakers near it, read by the car in player.js. w is half the road width.
-  M.brk = new Map();
-  for (const r of M.roads) {
+  M.brk ||= new Map();
+  for (const r of W.roads) {
     if (r.c < 2 || r.c > 3 || r.b || r.w < 5 || r.w > 10) continue;
     const p = pts(r);
     for (let i = 1; i < p.length; i++) {
@@ -915,16 +957,21 @@ function breakers(scene) {
     }
   }
   // a thin slice off the side of a cylinder, moved so that it sits on the ground
-  const g = new THREE.CylinderGeometry(1.35, 1.35, 1, 10, 1, true, Math.PI - 0.42, 0.84).rotateX(Math.PI / 2);
-  g.computeBoundingBox();
-  const bb = g.boundingBox;
-  g.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
-  if (bb.max.y - bb.min.y > 0.3) console.warn('breaker geometry');
+  const g = once('breaker', () => {
+    const g = new THREE.CylinderGeometry(1.35, 1.35, 1, 10, 1, true, Math.PI - 0.42, 0.84).rotateX(
+      Math.PI / 2,
+    );
+    g.computeBoundingBox();
+    const bb = g.boundingBox;
+    g.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+    if (bb.max.y - bb.min.y > 0.3) console.warn('breaker geometry');
+    return g;
+  });
   cells(
     scene,
     A,
     g,
-    new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide }),
+    once('breakerM', () => new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide })),
     260,
     (a, o, c) => {
       o.position.set(a[0], 0, a[1]);
@@ -935,8 +982,8 @@ function breakers(scene) {
     { cast: 0 },
   );
 }
-/** Everything made by cells(): m mesh, x, z centre of the square, near and far: distances between which it shows. */
-export const CELLS = [];
+/** Everything made by cells(): m mesh, own the group it is in, x, z centre of the square, near and far: distances between which it shows. */
+export let CELLS = [];
 /**
  * Places many copies of one geometry. They are split into grid squares that hide with distance.
  * @param {any[][]} list one entry per copy; it must start with x, z
@@ -968,7 +1015,7 @@ export function cells(scene, list, g, mat, far, set, o = {}) {
     m.receiveShadow = true;
     m.computeBoundingSphere();
     const [a, b] = k.split(',').map(Number);
-    CELLS.push({ m, x: (a + 0.5) * S, z: (b + 0.5) * S, far: far + S * 0.7, near: o.near || 0 });
+    CELLS.push({ m, own: scene, x: (a + 0.5) * S, z: (b + 0.5) * S, far: far + S * 0.7, near: o.near || 0 });
     m.visible = false;
     if (o.order) m.renderOrder = o.order;
     scene.add(m);
@@ -1200,12 +1247,12 @@ export function buildingGeo(list, o = {}) {
   return geo(P, I, { n: N, fuv: [F, 2], bd: [B, 4], color: [C, 3] });
 }
 /** Builds all ordinary buildings in 460 m squares. prog(0..1) reports progress. */
-async function buildings(scene, prog) {
-  facMat = facadeMat();
+async function buildings(scene, W, prog) {
+  facMat ||= facadeMat();
   const S = 460,
     by = new Map();
-  M.bl = M.bl.filter(b => !b.dead);
-  for (const b of M.bl) {
+  W.bl = W.bl.filter(b => !b.dead);
+  for (const b of W.bl) {
     const k = Math.floor(b.c[0] / S) + ',' + Math.floor(b.c[1] / S);
     (by.get(k) || by.set(k, []).get(k)).push(b);
     const p = b.p,
@@ -1218,7 +1265,7 @@ async function buildings(scene, prog) {
     }
   }
   // ---- walk along every street and mark the buildings beside it: they are likely to have shops
-  for (const r of M.roads) {
+  for (const r of W.roads) {
     if (r.c > 4) continue;
     const p = pts(r);
     for (let i = 1; i < p.length; i++) {
@@ -1230,7 +1277,7 @@ async function buildings(scene, prog) {
           b.st = Math.max(b.st || 0, r.c <= 2 ? 0.9 : 0.6);
     }
   }
-  for (const b of M.bl) if (b.st) b.wall.fill(b.st);
+  for (const b of W.bl) if (b.st) b.wall.fill(b.st);
   let i = 0;
   // eslint-disable-next-line no-unused-vars -- not used, safe to remove
   for (const [k, l] of by) {
@@ -1694,30 +1741,32 @@ export const sway = (m, k, key) =>
     key,
   );
 /** Street trees, park trees and palms. Q.leaf and Q.treeN set how rich they are. */
-function trees(scene, Q) {
-  const bark = new THREE.MeshStandardMaterial({ color: 0x5b4a3a, roughness: 1 });
+function trees(scene, W, Q) {
+  const bark = once('bark', () => new THREE.MeshStandardMaterial({ color: 0x5b4a3a, roughness: 1 }));
   // two kinds, each with a trunk, a full crown for close up and a simple one for far away
-  const kinds = [0, 1].map(k => {
-    const t = [
-      limb(0, 0, 0, 0.1, 3.4, 0, 0.34, 0.24),
-      limb(0.1, 3.2, 0, 1.9, 5.8, 0.6, 0.2, 0.09),
-      limb(0.1, 3, 0, -1.6, 5.9, -0.8, 0.2, 0.09),
-      limb(0.1, 3.3, 0, -0.1, 6.4, 1.5, 0.17, 0.08),
-    ];
-    const lf = new THREE.MeshStandardMaterial({
-      map: leafTex(k),
-      alphaTest: 0.45,
-      side: THREE.DoubleSide,
-      roughness: 0.85,
-    });
-    sway(lf, 0.05, 'leaf');
-    return {
-      trunk: mergeGeometries(t),
-      near: quadCloud(Q.leaf, k ? 3.3 : 4.4, k ? 2.9 : 2.2, k ? 6.6 : 6.6, 1.75, k * 10 + 1),
-      far: quadCloud(20, k ? 3 : 4, k ? 2.6 : 2, 6.5, 3.6, k * 10 + 2),
-      lf,
-    };
-  });
+  const kinds = once('trees', () =>
+    [0, 1].map(k => {
+      const t = [
+        limb(0, 0, 0, 0.1, 3.4, 0, 0.34, 0.24),
+        limb(0.1, 3.2, 0, 1.9, 5.8, 0.6, 0.2, 0.09),
+        limb(0.1, 3, 0, -1.6, 5.9, -0.8, 0.2, 0.09),
+        limb(0.1, 3.3, 0, -0.1, 6.4, 1.5, 0.17, 0.08),
+      ];
+      const lf = new THREE.MeshStandardMaterial({
+        map: leafTex(k),
+        alphaTest: 0.45,
+        side: THREE.DoubleSide,
+        roughness: 0.85,
+      });
+      sway(lf, 0.05, 'leaf');
+      return {
+        trunk: mergeGeometries(t),
+        near: quadCloud(Q.leaf, k ? 3.3 : 4.4, k ? 2.9 : 2.2, k ? 6.6 : 6.6, 1.75, k * 10 + 1),
+        far: quadCloud(20, k ? 3 : 4, k ? 2.6 : 2, 6.5, 3.6, k * 10 + 2),
+        lf,
+      };
+    }),
+  );
   // A: the two kinds of tree, Pm: palms. Each entry is [x, z, size, heading].
   const A = [[], []],
     Pm = [];
@@ -1725,7 +1774,7 @@ function trees(scene, Q) {
     A[k].push([x, z, s, hash(x, z) * 6.28]);
   };
   // ---- along streets, on the footpath, every 15 m if the dice say so
-  for (const r of M.roads) {
+  for (const r of W.roads) {
     if (r.c > 3 || r.b) continue;
     const p = pts(r);
     for (let i = 1; i < p.length; i++) {
@@ -1748,7 +1797,7 @@ function trees(scene, Q) {
     }
   }
   // ---- in parks: random points in the box around each green, kept if they are inside it
-  for (const g of M.green) {
+  for (const g of W.green) {
     const r = g[0];
     let x0 = 1e9,
       z0 = 1e9,
@@ -1781,41 +1830,43 @@ function trees(scene, Q) {
     o.scale.setScalar(a[2]);
     c.setHSL(0.2 + hash(a[0], 1) * 0.06, 0.12, 0.78 + hash(a[1], 2) * 0.22);
   };
-  G.trees = A[0].concat(A[1]);
   kinds.forEach((k, i) => {
     cells(scene, A[i], k.trunk, bark, 300, set, { plain: 1 });
     cells(scene, A[i], k.near, k.lf, Q.treeN, set);
     cells(scene, A[i], k.far, k.lf, 1500, set, { near: Q.treeN + 112, cast: 0 });
   });
   // ---- palms: one bent trunk, thirteen drooping fronds
-  const ps = [limb(0, 0, 0, 0.35, 4, 0, 0.2, 0.15), limb(0.35, 4, 0, 0.5, 8.4, 0, 0.15, 0.11)],
-    fr = [];
-  for (let i = 0; i < 13; i++) {
-    const g = new THREE.PlaneGeometry(3.6, 1.3, 6, 2),
-      p = g.attributes.position;
-    for (let j = 0; j < p.count; j++) {
-      const x = p.getX(j) + 1.8,
-        y = p.getY(j);
-      p.setXYZ(j, x * Math.cos(x * 0.12), -x * x * 0.13 - Math.abs(y) * 0.35 + x * 0.32, y);
+  const [ps, fr, fm] = once('palms', () => {
+    const ps = [limb(0, 0, 0, 0.35, 4, 0, 0.2, 0.15), limb(0.35, 4, 0, 0.5, 8.4, 0, 0.15, 0.11)],
+      fr = [];
+    for (let i = 0; i < 13; i++) {
+      const g = new THREE.PlaneGeometry(3.6, 1.3, 6, 2),
+        p = g.attributes.position;
+      for (let j = 0; j < p.count; j++) {
+        const x = p.getX(j) + 1.8,
+          y = p.getY(j);
+        p.setXYZ(j, x * Math.cos(x * 0.12), -x * x * 0.13 - Math.abs(y) * 0.35 + x * 0.32, y);
+      }
+      g.rotateZ(0.25 - (i % 3) * 0.38);
+      g.rotateY(i * 0.483 * 2);
+      g.translate(0.5, 8.4, 0);
+      g.computeVertexNormals();
+      fr.push(g);
     }
-    g.rotateZ(0.25 - (i % 3) * 0.38);
-    g.rotateY(i * 0.483 * 2);
-    g.translate(0.5, 8.4, 0);
-    g.computeVertexNormals();
-    fr.push(g);
-  }
-  const fm = sway(
-    new THREE.MeshStandardMaterial({
-      map: frondTex(),
-      alphaTest: 0.4,
-      side: THREE.DoubleSide,
-      roughness: 0.7,
-    }),
-    0.08,
-    'frond',
-  );
-  cells(scene, Pm, mergeGeometries(ps), bark, 900, set, { plain: 1 });
-  cells(scene, Pm, mergeGeometries(fr), fm, 900, set);
+    const fm = sway(
+      new THREE.MeshStandardMaterial({
+        map: frondTex(),
+        alphaTest: 0.4,
+        side: THREE.DoubleSide,
+        roughness: 0.7,
+      }),
+      0.08,
+      'frond',
+    );
+    return [mergeGeometries(ps), mergeGeometries(fr), fm];
+  });
+  cells(scene, Pm, ps, bark, 900, set, { plain: 1 });
+  cells(scene, Pm, fr, fm, 900, set);
 }
 /** Metres from x, z to the wall segment s. */
 const sd = (x, z, s) => {
@@ -1826,11 +1877,11 @@ const sd = (x, z, s) => {
   return Math.hypot(x - s.ax - dx * t, z - s.az - dz * t);
 };
 /** Street lamps, their light on the ground, and overhead wires. */
-function lamps(scene) {
-  // L: lamps [x, z, heading, road class, 1 if it is the three globe kind]. W: wires [from, to, height, sag].
+function lamps(scene, W) {
+  // L: lamps [x, z, heading, road class, 1 if it is the three globe kind]. Wr: wires [from, to, height, sag].
   const L = [],
-    W = [];
-  for (const r of M.roads) {
+    Wr = [];
+  for (const r of W.roads) {
     if (r.c > 3) continue;
     const p = pts(r);
     // next: metres to the next lamp. Main roads have them on alternating sides and closer together.
@@ -1848,9 +1899,9 @@ function lamps(scene) {
           x = ax + dx * next - dz * side * d,
           z = az + dz * next + dx * side * d;
         if (!onRoad(x, z, r, 0.6) && !M.wg.near(x, z, 1, T1).some(w => sd(x, z, w) < 0.45)) {
-          L.push([x, z, Math.atan2(-dx * side, -dz * side) + (Math.PI / 2) * 0, r.c]);
+          L.push([x, z, Math.atan2(-dx * side, -dz * side), r.c]);
           if (prev && Math.hypot(prev[0] - x, prev[1] - z) < 60 && r.c >= 1)
-            for (let k = 0; k < 4; k++) W.push([prev, [x, z], 5.7 + k * 0.28, 0.5 + hash(x, k) * 1.1]);
+            for (let k = 0; k < 4; k++) Wr.push([prev, [x, z], 5.7 + k * 0.28, 0.5 + hash(x, k) * 1.1]);
           prev = [x, z];
         }
         if (r.c == 0) ((side = -side), (prev = null));
@@ -1859,34 +1910,38 @@ function lamps(scene) {
       next -= l;
     }
   }
-  G.lamps = L;
+  // the real lights near you are picked from this list
+  for (const l of L) ((l.own = scene), G.lamps.push(l));
   // ---- the two kinds: a pole with one arm, and a post with three globes
-  const pole = mergeGeometries([
-      limb(0, 0, 0, 0, 7.2, 0, 0.085, 0.055),
-      limb(0, 7, 0, 0, 7.55, 1.5, 0.045, 0.04),
-      new THREE.CylinderGeometry(0.16, 0.2, 0.7, 8).translate(0, 0.35, 0),
-    ]),
-    head = new THREE.BoxGeometry(0.24, 0.1, 0.62).translate(0, 7.52, 1.75);
-  const tri = mergeGeometries([
-      limb(0, 0, 0, 0, 4.6, 0, 0.1, 0.06),
-      new THREE.CylinderGeometry(0.2, 0.26, 0.8, 8).translate(0, 0.4, 0),
-      ...[0, 1, 2].map(i =>
-        limb(0, 4.2, 0, Math.cos(i * 2.09) * 0.55, 4.75, Math.sin(i * 2.09) * 0.55, 0.03, 0.03),
-      ),
-    ]),
-    bul = mergeGeometries(
-      [0, 1, 2]
-        .map(i =>
-          new THREE.SphereGeometry(0.2, 10, 8).translate(
-            Math.cos(i * 2.09) * 0.55,
-            4.95,
-            Math.sin(i * 2.09) * 0.55,
-          ),
-        )
-        .concat(new THREE.SphereGeometry(0.22, 10, 8).translate(0, 5.2, 0)),
-    );
-  const iron = new THREE.MeshStandardMaterial({ color: 0x6d8794, roughness: 0.5, metalness: 0.5 }),
-    lit = new THREE.MeshStandardMaterial({ color: 0xfff3d8, emissive: 0xffb765, emissiveIntensity: 0 });
+  const [pole, head, tri, bul, iron, lit] = once('lamps', () => {
+    const pole = mergeGeometries([
+        limb(0, 0, 0, 0, 7.2, 0, 0.085, 0.055),
+        limb(0, 7, 0, 0, 7.55, 1.5, 0.045, 0.04),
+        new THREE.CylinderGeometry(0.16, 0.2, 0.7, 8).translate(0, 0.35, 0),
+      ]),
+      head = new THREE.BoxGeometry(0.24, 0.1, 0.62).translate(0, 7.52, 1.75);
+    const tri = mergeGeometries([
+        limb(0, 0, 0, 0, 4.6, 0, 0.1, 0.06),
+        new THREE.CylinderGeometry(0.2, 0.26, 0.8, 8).translate(0, 0.4, 0),
+        ...[0, 1, 2].map(i =>
+          limb(0, 4.2, 0, Math.cos(i * 2.09) * 0.55, 4.75, Math.sin(i * 2.09) * 0.55, 0.03, 0.03),
+        ),
+      ]),
+      bul = mergeGeometries(
+        [0, 1, 2]
+          .map(i =>
+            new THREE.SphereGeometry(0.2, 10, 8).translate(
+              Math.cos(i * 2.09) * 0.55,
+              4.95,
+              Math.sin(i * 2.09) * 0.55,
+            ),
+          )
+          .concat(new THREE.SphereGeometry(0.22, 10, 8).translate(0, 5.2, 0)),
+      );
+    const iron = new THREE.MeshStandardMaterial({ color: 0x6d8794, roughness: 0.5, metalness: 0.5 }),
+      lit = new THREE.MeshStandardMaterial({ color: 0xfff3d8, emissive: 0xffb765, emissiveIntensity: 0 });
+    return [pole, head, tri, bul, iron, lit];
+  });
   G.lit = lit;
   const set = (a, o) => {
     o.position.set(a[0], 0, a[1]);
@@ -1902,17 +1957,21 @@ function lamps(scene) {
   cells(scene, b, tri, iron, 420, set, { plain: 1 });
   cells(scene, b, bul, lit, 900, set, { plain: 1, cast: 0 });
   // ---- light pools on the ground
-  const gm = new THREE.MeshBasicMaterial({
-    map: glowTex(),
-    color: 0xff9a45,
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    opacity: 0,
-    fog: true,
-  });
+  const gm = once(
+    'pool',
+    () =>
+      new THREE.MeshBasicMaterial({
+        map: glowTex(),
+        color: 0xff9a45,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0,
+        fog: true,
+      }),
+  );
   G.pool = gm;
-  const pl = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const pl = once('poolG', () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
   cells(
     scene,
     L,
@@ -1929,7 +1988,7 @@ function lamps(scene) {
   );
   // ---- wires: six short pieces each, so that they hang. Tram wires are straight.
   const by = new Map();
-  for (const [a, b, y, sag] of W) {
+  for (const [a, b, y, sag] of Wr) {
     const k = Math.floor(a[0] / 200) + ',' + Math.floor(a[1] / 200);
     const P = by.get(k) || by.set(k, []).get(k);
     let px = a[0],
@@ -1946,12 +2005,12 @@ function lamps(scene) {
       py = Y;
     }
   }
-  for (const t of M.tram)
+  for (const t of W.tram || [])
     for (let i = 2; i < t.length; i += 2) {
       const k = Math.floor(t[i] / 200) + ',' + Math.floor(t[i + 1] / 200);
       (by.get(k) || by.set(k, []).get(k)).push(t[i - 2], 6.1, t[i - 1], t[i], 6.1, t[i + 1]);
     }
-  const lm = new THREE.LineBasicMaterial({ color: 0x15161a });
+  const lm = once('wire', () => new THREE.LineBasicMaterial({ color: 0x15161a }));
   for (const [k, P] of by) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
@@ -1959,11 +2018,11 @@ function lamps(scene) {
     const [a, b] = k.split(',').map(Number);
     m.visible = false;
     scene.add(m);
-    CELLS.push({ m, x: (a + 0.5) * 200, z: (b + 0.5) * 200, far: 360, near: 0 });
+    CELLS.push({ m, own: scene, x: (a + 0.5) * 200, z: (b + 0.5) * 200, far: 360, near: 0 });
   }
 }
 /** The city never moves: its matrices are set once, not re-checked every frame. */
-const still = scene => {
+export const still = scene => {
   const S = new THREE.Group(),
     add = S.add;
   S.updateMatrixWorld = () => {};
@@ -1984,16 +2043,14 @@ const still = scene => {
 export async function buildCity(scene0, Q, prog) {
   const scene = (G.still = still(scene0));
   G.lite = !Q.refl;
-  ground(scene);
+  base(scene, M);
+  ground(scene, M);
   prog(0.1);
   await 0;
-  await buildings(scene, k => prog(0.1 + k * 0.5));
+  await buildings(scene, M, k => prog(0.1 + k * 0.5));
   // M.bl0: buildings by detail square, for detail()
   M.bl0 = new Map();
-  for (const b of M.bl) {
-    const k = Math.floor(b.c[0] / DC) + ',' + Math.floor(b.c[1] / DC);
-    (M.bl0.get(k) || M.bl0.set(k, []).get(k)).push(b);
-  }
+  squares(M.bl);
   dMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
   const at = signAtlas();
   sMat = new THREE.MeshStandardMaterial({
@@ -2005,15 +2062,62 @@ export async function buildCity(scene0, Q, prog) {
     side: THREE.DoubleSide,
   });
   G.sign = sMat;
-  kerbs(scene);
-  breakers(scene);
+  kerbs(scene, M);
+  breakers(scene, M);
   prog(0.68);
   await new Promise(r => setTimeout(r));
-  trees(scene, Q);
+  trees(scene, M, Q);
   prog(0.78);
   await new Promise(r => setTimeout(r));
-  lamps(scene);
+  lamps(scene, M);
   prog(0.85);
+}
+/** Files buildings under their detail squares. Squares that were already made without them are made again. */
+function squares(list) {
+  for (const b of list) {
+    const k = Math.floor(b.c[0] / DC) + ',' + Math.floor(b.c[1] / DC);
+    (M.bl0.get(k) || M.bl0.set(k, []).get(k)).push(b);
+    const o = det.get(k);
+    if (o) {
+      o.forEach(clear);
+      det.delete(k);
+      dl = '';
+    }
+  }
+}
+/** Takes a mesh out of the scene and frees what only it uses. Copies made by cells() share their geometry. */
+const clear = m => {
+  m.parent?.remove(m);
+  if (m.isInstancedMesh) m.dispose();
+  else m.geometry.dispose();
+};
+/**
+ * The work to draw part W into the group grp, in steps that each fit in a frame or so.
+ * W.bl must hold its buildings. Run the steps in order.
+ */
+export const partSteps = (grp, W, Q) => [
+  () => ground(grp, W),
+  () => buildings(grp, W, () => {}),
+  () => (W.filed || squares(W.bl), (W.filed = 1), kerbs(grp, W), breakers(grp, W)),
+  () => trees(grp, W, Q),
+  () => lamps(grp, W),
+];
+/** Removes everything that partSteps() put into grp. */
+export function dropPart(grp, W) {
+  CELLS = CELLS.filter(c => c.own !== grp);
+  G.ground = G.ground.filter(m => m.parent !== grp);
+  // the game holds on to this list, so it is changed in place
+  let n = 0;
+  for (const l of G.lamps) if (l.own !== grp) G.lamps[n++] = l;
+  G.lamps.length = n;
+  [...grp.children].forEach(clear);
+  grp.parent?.remove(grp);
+}
+/** Takes away the bare earth round the first map. */
+export function dropFrame() {
+  G.ground = G.ground.filter(m => !G.frame.includes(m));
+  G.frame.forEach(clear);
+  G.frame = [];
 }
 /** Lamps, light pools and signs follow U.night. Call every frame. */
 export function cityLights() {

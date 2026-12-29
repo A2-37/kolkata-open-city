@@ -43,7 +43,7 @@ There are no keys, accounts or downloads to set up. The map is already in the re
 
 4. Open a pull request. Add a screenshot if it changes how something looks.
 
-`npm test` opens the game in a hidden Chrome. It checks the controls, the driving, a taxi fare, a tram ride and all six missions. To run one part, name it: `npm test -- walk`, or `feel`, `rides`, `missions`. If it cannot find your browser, set `CHROME` to the browser's path.
+`npm test` opens the game in a hidden Chrome. It checks the controls, the driving, a taxi fare, a tram ride, every metro line and all six missions. To run one part, name it: `npm test -- walk`, or `feel`, `rides`, `metro`, `missions`. If it cannot find your browser, set `CHROME` to the browser's path.
 
 The same checks run on every pull request.
 
@@ -61,7 +61,7 @@ Add a line at the **end** of `PLACES` in `src/ui.js`:
 ['Name in English', 'বাংলা নাম', 22.5726, 88.3639, 'One true and interesting sentence.'],
 ```
 
-To get the numbers, right-click the spot in Google Maps and copy them. It must be inside the map: latitude 22.538 to 22.603, longitude 88.325 to 88.373. Put it at the end because saved games remember places by their position in the list.
+To get the numbers, right-click the spot in Google Maps and copy them. It must be where you can walk: latitude 22.538 to 22.603 and longitude 88.325 to 88.373, or within about 250 metres of a metro line or Biswa Bangla Sarani. Put it at the end because saved games remember places by their position in the list.
 
 ### Change what people say
 

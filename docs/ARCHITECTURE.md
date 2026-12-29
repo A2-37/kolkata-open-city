@@ -11,8 +11,9 @@ This is for someone who has run the game once and wants to change something. Set
 3. `makeEnv()` makes the sky, sun, fog and rain.
 4. `buildLandmarks()` makes the famous places. This comes before the city, so that trees and lamps keep clear of their walls. `markBlocked()` then flags street sections that something solid stands in.
 5. `buildCity()` makes the ground, buildings, kerbs, trees and lamps.
-6. `new Game()` and `g.init()` make the player, traffic, crowd and speaking cast.
-7. The effects are set up, the shaders are compiled, and the title buttons appear.
+6. `startOuter()` in `outer.js` reads `public/outer.json`, the rest of the city. On a player's machine this waits until the game is on screen.
+7. `new Game()` and `g.init()` make the player, traffic, crowd and speaking cast.
+8. The effects are set up, the shaders are compiled, and the title buttons appear.
 
 A title button calls `start()`, which calls `g.begin()`. That creates your taxi and sets the first job. The browser then calls `frame(dt)` many times a second. `dt` is the time since the last frame in seconds, at most 0.05. Each frame does this:
 
@@ -37,6 +38,10 @@ If frames are slow, the loop lowers the drawing resolution by itself and raises 
 | `historic.js`  | `raise()`, and landmarks built on their mapped outline, such as the GPO                                |
 | `textures.js`  | Every picture, drawn on a canvas at load: walls, shop signs, leaves, noise                             |
 | `vehicles.js`  | Vehicle shapes, colours and driving numbers                                                            |
+| `outer.js`     | The city along the metro and Biswa Bangla Sarani, loaded in tiles of 1 km as you come near             |
+| `newtown.js`   | Biswa Bangla Gate                                                                                      |
+| `rails.js`     | Shapes of the metro: track, tunnels, viaducts, stations, entrances, coaches                            |
+| `metro.js`     | `Metro`: the timetable, stations, riding, changing lines                                               |
 | `player.js`    | `Car` (how driving feels) and `Player` (walking and the camera)                                        |
 | `traffic.js`   | Other vehicles and the trams                                                                           |
 | `people.js`    | Bodies, clothes, walking, and the crowd                                                                |
@@ -46,14 +51,16 @@ If frames are slow, the loop lowers the drawing resolution by itself and raises 
 | `audio.js`     | All sound                                                                                              |
 | `style.css`    | The look of the page and panels                                                                        |
 
-| In `tools`                                    | What it does                                                                                                                                                      |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test.mjs`                                    | `npm test`. Runs `walk` (keys, touch, speed, brakes), `feel` (kerbs, speed breakers), `side` (a fare and a tram ride) and `play` (an autopilot does the missions) |
-| `browser.mjs`                                 | Shared by the other tools: finds Chrome, starts the server, opens the game                                                                                        |
-| `shot.mjs`, `sheet.sh`                        | Save pictures, and put several on one sheet (needs ffmpeg)                                                                                                        |
-| `perf.mjs`, `ab.mjs`, `roads.mjs`, `live.mjs` | Measure frame time, compare two builds, list walls that stand in a road, try a built or published copy on a desktop and a phone screen                            |
-| `film.mjs`, `shots.mjs`, `score.mjs`          | The trailer: its frames, its list of shots, its music                                                                                                             |
-| `fetch-osm.sh`, `stat.mjs`, `build-data.mjs`  | Download map data, count what is in it, turn it into `city.json`                                                                                                  |
+| In `tools`                                                       | What it does                                                                                                                                                      |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test.mjs`                                                       | `npm test`. Runs `walk` (keys, touch, speed, brakes), `feel` (kerbs, speed breakers), `side` (a fare and a tram ride) and `play` (an autopilot does the missions) |
+| `browser.mjs`                                                    | Shared by the other tools: finds Chrome, starts the server, opens the game                                                                                        |
+| `shot.mjs`, `sheet.sh`                                           | Save pictures, and put several on one sheet (needs ffmpeg)                                                                                                        |
+| `perf.mjs`, `ab.mjs`, `roads.mjs`, `live.mjs`                    | Measure frame time, compare two builds, list walls that stand in a road, try a built or published copy on a desktop and a phone screen                            |
+| `film.mjs`, `shots.mjs`, `score.mjs`                             | The trailer: its frames, its list of shots, its music                                                                                                             |
+| `ride.mjs`                                                       | The metro part of `npm test`: rides every line, changes trains, drives Biswa Bangla Sarani. `node tools/ride.mjs green` does only one                             |
+| `fetch-outer.sh`, `build-outer.mjs`, `metro-data.mjs`, `osm.mjs` | The same for the outer city: `outer.json` and the tiles in `outer`. `metro-data.mjs` holds the list of lines                                                      |
+| `fetch-osm.sh`, `stat.mjs`, `build-data.mjs`                     | Download map data, count what is in it, turn it into `city.json`                                                                                                  |
 
 ## Coordinates and units
 
@@ -109,14 +116,25 @@ The same letter can mean something else inside a small function. Look for the ne
 | `places`                          | Named places as `x, z, kind, name`. Loaded, but nothing uses them yet                      |
 | `hist`                            | Outlines of the buildings that `historic.js` models                                        |
 
-To rebuild it, run both steps from the repository. The first downloads four files from OpenStreetMap into `raw`, which git ignores:
+To rebuild it, run these steps from the repository. The first two download files from OpenStreetMap into `raw`, which git ignores:
 
 ```sh
 sh tools/fetch-osm.sh
+sh tools/fetch-outer.sh
 npm run data
 ```
 
 `build-data.mjs` drops buildings that stand on roads, narrows roads that touch buildings, and invents a height and style where the map has none. New data can change many invented heights at once, because they come from one fixed run of random numbers.
+
+## The outer city and the metro
+
+`public/outer.json` continues `city.json`: its nodes and names are numbered on from there, so both become one network of streets in `M`. The top of `tools/build-outer.mjs` lists its keys. Buildings come separately, one file for each square kilometre. `updateOuter(x, z)` loads and drops them, and `await ready(x, z)` waits for the ones around a point. Use `g.travel(x, z)`, not `g.warp()`, to go somewhere far, because it waits for you.
+
+A metro line `l` is a list of points ten metres apart with a height each, so a place on it is one number, `s`, in metres from its first station. `at(l, s, off, up)` in `rails.js` turns that into a position. Trains are not simulated: `where()` works out from the clock where each one is, so they keep running while you are away. Only pieces of line near you are built.
+
+Things below ground are drawn on layer 1 and the city on layer 0. When `g.metro.under` is true the camera sees only layer 1, and near a ramp both.
+
+To open a line that is unfinished today, change its entry in `tools/metro-data.mjs` and run `npm run data`.
 
 ## Buildings, roads and landmarks
 

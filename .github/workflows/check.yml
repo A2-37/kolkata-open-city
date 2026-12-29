@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [walk, feel, rides, missions]
+        part: [walk, feel, rides, metro, missions]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

@@ -4,7 +4,7 @@
 
 [![Check](https://github.com/debojyoti10CC/kolkata-open-city/actions/workflows/check.yml/badge.svg)](https://github.com/debojyoti10CC/kolkata-open-city/actions/workflows/check.yml)
 
-An open-world story game set in central Kolkata during Durga Puja. It runs in the browser, with no install and no account.
+An open-world story game set in Kolkata during Durga Puja. It runs in the browser, with no install and no account.
 
 ![Victoria Memorial](docs/victoria.jpg)
 
@@ -13,6 +13,8 @@ Haru Kaku's 1962 yellow taxi goes to the scrapyard after this Puja unless someon
 ## What is in it
 
 - About 28,000 buildings and 5,300 streets, on their real footprints, from Kumortuli to Bhowanipore and across the river to Howrah
+- The Kolkata Metro: ride the Blue, Green, Purple, Orange and Yellow lines from end to end, under the river and over the streets. Stretches that are not open yet are there too, without trains
+- Biswa Bangla Sarani, from the airport side to New Town and Sector V, with Biswa Bangla Gate, Eco Park and about 50,000 more buildings along it and the metro
 - Victoria Memorial, Howrah Bridge and Station, the GPO, Writers' Building, the High Court, Raj Bhavan, the Town Hall, the Indian Museum, St Paul's, St John's, St Andrew's, Nakhoda Mosque, New Market, Shaheed Minar, Princep Ghat, the Oberoi Grand and more. Each is modelled in code on its mapped footprint, and the best known were checked against photographs
 - Six story missions, taxi fares, and places to find
 - Trams that run on the mapped tracks, which you can ride
@@ -27,16 +29,16 @@ Haru Kaku's 1962 yellow taxi goes to the scrapyard after this Puja unless someon
 
 ## Controls
 
-| Key               |                                 |
-| ----------------- | ------------------------------- |
-| W A S D or arrows | Move and drive                  |
-| F                 | Get in or out, ride a tram      |
-| E                 | Talk                            |
-| Space             | Handbrake                       |
-| Shift             | Run                             |
-| H, C, R           | Horn, camera, back to the road  |
-| M                 | Map                             |
-| Esc               | Pause, time of day, rain, sound |
+| Key               |                                                                   |
+| ----------------- | ----------------------------------------------------------------- |
+| W A S D or arrows | Move and drive                                                    |
+| F                 | Get in or out, ride a tram or the metro                           |
+| E                 | Talk, go into a metro station and out                             |
+| Space             | Handbrake. In the metro: change line, or skip to the next station |
+| Shift             | Run                                                               |
+| H, C, R           | Horn, camera, back to the road                                    |
+| M                 | Map                                                               |
+| Esc               | Pause, time of day, rain, sound                                   |
 
 On a phone, use the stick on the left and the buttons on the right. A laptop or desktop with its own graphics chip looks best. Add `?q=low`, `?q=mid` or `?q=high` to the address to choose the detail level yourself.
 
@@ -53,13 +55,13 @@ npm run dev
 
 Then open http://localhost:5178. There are no keys or accounts to set up.
 
-| Command         |                                                                                 |
-| --------------- | ------------------------------------------------------------------------------- |
-| `npm run dev`   | The game, reloading as you edit                                                 |
-| `npm run build` | The finished site, in `dist`. Any static host can serve it                      |
-| `npm test`      | Plays the controls, a fare, a tram ride and all six missions in a hidden Chrome |
-| `npm run lint`  | Checks the code style. `npm run format` fixes it                                |
-| `npm run data`  | Rebuilds the city from newer map data. Run `sh tools/fetch-osm.sh` first        |
+| Command         |                                                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------ |
+| `npm run dev`   | The game, reloading as you edit                                                                        |
+| `npm run build` | The finished site, in `dist`. Any static host can serve it                                             |
+| `npm test`      | Plays the controls, a fare, a tram ride, every metro line and all six missions in a hidden Chrome      |
+| `npm run lint`  | Checks the code style. `npm run format` fixes it                                                       |
+| `npm run data`  | Rebuilds the city from newer map data. Run `sh tools/fetch-osm.sh` and `sh tools/fetch-outer.sh` first |
 
 ## Help build it
 
@@ -74,7 +76,7 @@ Know a corner of Kolkata that is wrong or missing? You are who this needs, wheth
 
 The code is under the [MIT licence](LICENSE). The map data has its own licence, below.
 
-- Streets, buildings, water, parks and tram lines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. `public/city.json` is derived from that data and is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
+- Streets, buildings, water, parks and tram and metro lines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. `public/city.json`, `public/outer.json` and `public/outer` are derived from that data and are available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
 - The game does not contain Google map data. It links out to Google Maps and Street View.
 - Inspired by [Jaipur, an open city](https://playjaipur.vercel.app/). This is a separate project with its own code, art and story, and has no connection to its makers.
 - Built with [three.js](https://threejs.org), [postprocessing](https://github.com/pmndrs/postprocessing) and [N8AO](https://github.com/N8python/n8ao). Fonts: Galada, Baloo Da 2 and Hind Siliguri.

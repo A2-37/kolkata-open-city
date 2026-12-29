@@ -1327,18 +1327,18 @@ function pandal(scene) {
   L.gates = bm;
 }
 /** Flyovers from the map: decks with ramps, side walls and pillars. */
-function flyovers(scene) {
+export function flyovers(scene, list = M.elev) {
   const con = stone(0xb3aea3, { g: 0.6 }),
     K = new Kit();
   // how many flyover pieces meet at each end point; a piece that ends alone comes down to the street
   const ends = new Map(),
     key = p => p.map(v => v.toFixed(1)).join();
-  for (const e of M.elev)
+  for (const e of list)
     for (const i of [0, e.p.length - 2]) {
       const k = key([e.p[i], e.p[i + 1]]);
       ends.set(k, (ends.get(k) || 0) + 1);
     }
-  for (const e of M.elev) {
+  for (const e of list) {
     // the Setu is modelled above
     if (/setu|Hooghly/i.test(e.n)) continue;
     const p = [];
