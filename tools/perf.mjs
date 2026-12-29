@@ -1,4 +1,10 @@
-// where the frame goes: GPU-synchronised cost of each part, at one spot
+// node tools/perf.mjs [low|mid|high] [url] : shows where the time of a frame goes, at four spots
+//
+// Prints for each spot: all = milliseconds per frame, noUpdate = the same without the game logic,
+// noShadow = the same without the sun's shadow, calls and tri = draw calls and triangles,
+// top = the materials with the most triangles.
+//
+// In the page: T(n) times n frames. Reading one pixel back makes the browser wait for the graphics chip.
 import { launch, serve, URL_BASE } from './browser.mjs';
 const stop = process.argv[3] ? async () => {} : await serve();
 const b = await launch({ integrated: true, args: ['--window-size=1280,720'] });
@@ -58,16 +64,6 @@ console.log(
         g.update = () => {};
         o.noUpdate = T();
         g.update = up;
-        const vis = new Map();
-        const tst = f => {
-          K.scene.traverse(m => {
-            if (m.isMesh || m.isPoints || m.isLine)
-              if (f(m) && m.visible) {
-                vis.set(m, 1);
-                m.visible = false;
-              }
-          });
-        };
         const grp = {};
         K.scene.traverse(m => {
           if (m.isMesh && m.visible && m.geometry) {
@@ -87,8 +83,6 @@ console.log(
           .sort((a, b) => b[1][1] - a[1][1])
           .slice(0, 7)
           .map(([k, v]) => k + ' x' + v[0] + ' ' + ((v[1] / 1e3) | 0) + 'k');
-        const sm = K.renderer.shadowMap;
-        const en = K.renderer.shadowMap.enabled;
         let sun = null;
         K.scene.traverse(l => {
           if (l.isDirectionalLight && l.castShadow) sun = l;

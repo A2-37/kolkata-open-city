@@ -1,13 +1,34 @@
-// The map: loads city.json, keeps the street graph and the collision grids.
+// The map. Loads city.json (made from OpenStreetMap by tools/build-data.mjs) and answers questions
+// about it: which road is near, what is solid, how to get from A to B.
+// Main exports: M (the loaded map), loadMap, nearRoad, onRoad, collide, ray, route, fromLL, toLL.
+//
+// Directions: x grows to the east, z grows to the SOUTH, y is up. Everything here is in metres.
+// city.json stores decimetres, so loadMap divides by 10.
+// Short names:
+//   M.b     map edges [x0, z0, x1, z1]        M.o    [lat0, lon0, metres per degree lon, per degree lat]
+//   M.bl    buildings { f floors, s style, n name index, p outline, c centre, r radius, h height }
+//   M.roads { c class, w width, n name, o one-way (1, -1 or 0), b on Howrah Bridge, nd node numbers }
+//   class   0 main road, 1 secondary, 2 tertiary, 3 small street, 4 lane or footway, 5 service road
+//   M.nodes street corners as x, z, x, z ...  M.adj  for each node, the edges you may drive out along
+//   edge    { a from node, b to node, r road, l length, blk 1 if something solid stands in it }
+//   M.rg, M.wg, M.bg  grids for finding roads, walls and buildings quickly
+//   ring    a closed outline as a flat list: x, z, x, z ...
+/** The loaded map. Empty until loadMap has finished. See the list at the top of this file. */
 export const M = {};
+/**
+ * Undoes the packing in city.json, where each point is stored as the step from the one before.
+ * Changes the array and returns it.
+ */
 const undl = a => {
   for (let i = 2; i < a.length; i++) a[i] += a[i - 2];
   return a;
 };
+/** A repeatable "random" number from 0 to 1. The same a and b always give the same answer. */
 export const hash = (a, b = 0) => {
   const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
   return s - Math.floor(s);
 };
+/** Is the point x, z inside the ring r? */
 export const inside = (x, z, r) => {
   let c = false;
   for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2)
@@ -15,14 +36,18 @@ export const inside = (x, z, r) => {
       c = !c;
   return c;
 };
+/** Sorts things into square cells, so a search only looks at the cells nearby. */
 class Grid {
+  /** s is the cell size in metres. */
   constructor(s) {
     this.s = s;
     this.m = new Map();
   }
+  /** One number that stands for the cell in column i, row j. */
   k(i, j) {
     return (i + 2000) * 5000 + j + 2000;
   }
+  /** Files v under every cell touched by the box from x0, z0 to x1, z1. */
   add(x0, z0, x1, z1, v) {
     const s = this.s;
     for (let i = Math.floor(Math.min(x0, x1) / s); i <= Math.floor(Math.max(x0, x1) / s); i++)
@@ -32,6 +57,10 @@ class Grid {
         a ? a.push(v) : this.m.set(k, [v]);
       }
   }
+  /**
+   * Everything filed in the cells within r metres of x, z. The list is reused if you pass out, and can
+   * hold the same thing twice. It is a rough answer: check the real distance yourself.
+   */
   near(x, z, r, out = []) {
     const s = this.s;
     out.length = 0;
@@ -43,6 +72,10 @@ class Grid {
     return out;
   }
 }
+/**
+ * Howrah Bridge: a and b are its two ends [x, z], w its width in metres.
+ * The block below adds len (metres), d (direction from a to b) and c (the middle).
+ */
 export const BR = { a: [-177, -2204], b: [-653, -2330], w: 24 };
 {
   const dx = BR.b[0] - BR.a[0],
@@ -51,13 +84,19 @@ export const BR = { a: [-177, -2204], b: [-653, -2330], w: 24 };
   BR.d = [dx / BR.len, dz / BR.len];
   BR.c = [(BR.a[0] + BR.b[0]) / 2, (BR.a[1] + BR.b[1]) / 2];
 }
+/** Is x, z on Howrah Bridge? Allows 60 m past each end, and m extra metres at each side. */
 export const onBridge = (x, z, m = 0) => {
   const px = x - BR.a[0],
     pz = z - BR.a[1],
+    // s runs along the bridge, t across it
     s = px * BR.d[0] + pz * BR.d[1],
     t = px * -BR.d[1] + pz * BR.d[0];
   return s > -60 && s < BR.len + 60 && Math.abs(t) < BR.w / 2 + m;
 };
+/**
+ * Fetches city.json, unpacks it into M and builds the search grids.
+ * Returns M. Must finish before anything else here is used.
+ */
 export async function loadMap(url = 'city.json') {
   const c = await (await fetch(url)).json();
   const n = undl(c.nodes);
@@ -67,6 +106,7 @@ export async function loadMap(url = 'city.json') {
   M.hist = c.hist && Object.fromEntries(Object.entries(c.hist).map(([k, a]) => [k, a.map(v => v / 10)]));
   M.o = c.o;
   M.names = c.names;
+  // dm: decimetres to metres
   const dm = r => Float32Array.from(r, v => v / 10);
   const polys = a => a.map(p => p.map(dm));
   M.land = polys(c.land);
@@ -77,6 +117,7 @@ export async function loadMap(url = 'city.json') {
   M.rail = c.rail.map(dm);
   M.elev = c.elev.map(e => ({ w: e[0], n: e[1], p: dm(e.slice(2)) }));
   M.places = c.places.map(p => ({ x: p[0] / 10, z: p[1] / 10, k: p[2], n: p[3] }));
+  // ---- buildings and roads
   M.bl = c.bl.map((b, i) => ({ f: b[0], s: b[1], n: b[2], p: dm(undl(b.slice(3))), i }));
   M.roads = c.roads.map((r, i) => ({
     i,
@@ -87,7 +128,7 @@ export async function loadMap(url = 'city.json') {
     b: r[4],
     nd: r.slice(5),
   }));
-  // street graph
+  // ---- street graph: M.adj holds one edge for each direction you may drive
   const N = n.length / 2;
   M.adj = Array.from({ length: N }, () => []);
   M.deg = new Uint8Array(N);
@@ -101,6 +142,7 @@ export async function loadMap(url = 'city.json') {
         bx = M.nodes[b * 2],
         bz = M.nodes[b * 2 + 1],
         l = Math.hypot(bx - ax, bz - az);
+      // skip segments too short to have a direction
       if (l < 0.05) continue;
       if (r.o >= 0) M.adj[a].push({ a, b, r, l });
       if (r.o <= 0) M.adj[b].push({ a: b, b: a, r, l });
@@ -109,9 +151,10 @@ export async function loadMap(url = 'city.json') {
       M.rg.add(ax, az, bx, bz, { ax, az, bx, bz, a, b, r, l });
     }
   }
-  // walls
+  // ---- walls: every solid line that people, cars and the camera stop at
   M.wg = new Grid(16);
   M.bg = new Grid(40);
+  /** Adds a solid line from ax, az to bx, bz. Landmarks use it too, as M.wall. */
   const wall = (ax, az, bx, bz) => M.wg.add(ax, az, bx, bz, { ax, az, bx, bz });
   M.wall = wall;
   for (const b of M.bl) {
@@ -127,11 +170,13 @@ export async function loadMap(url = 'city.json') {
       z0 = Math.min(z0, p[i + 1]);
       z1 = Math.max(z1, p[i + 1]);
     }
+    // centre, radius and height. A floor is 3.3 m, plus a parapet
     b.c = [(x0 + x1) / 2, (z0 + z1) / 2];
     b.r = Math.hypot(x1 - x0, z1 - z0) / 2;
     b.h = b.f * 3.3 + 0.9;
     M.bg.add(x0, z0, x1, z1, b);
   }
+  // river banks and ponds, in short pieces so that the bridge can be left open
   for (const w of M.water)
     for (const r of w)
       for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
@@ -145,12 +190,14 @@ export async function loadMap(url = 'city.json') {
           if (!onBridge((ax + bx) / 2, (az + bz) / 2, 1)) wall(ax, az, bx, bz);
         }
       }
+  // the two sides of the bridge
   {
     const o = BR.w / 2,
       px = -BR.d[1] * o,
       pz = BR.d[0] * o;
     for (const s of [-1, 1]) wall(BR.a[0] + px * s, BR.a[1] + pz * s, BR.b[0] + px * s, BR.b[1] + pz * s);
   }
+  // the edge of the map
   const [x0, z0, x1, z1] = M.b;
   wall(x0, z0, x1, z0);
   wall(x1, z0, x1, z1);
@@ -158,9 +205,17 @@ export async function loadMap(url = 'city.json') {
   wall(x0, z1, x0, z0);
   return M;
 }
+/** Is x, z in the river or a pond? Islands do not count as water. */
 export const inWater = (x, z) =>
   M.water.some(w => inside(x, z, w[0]) && !w.slice(1).some(h => inside(x, z, h)));
 const tmp = [];
+/**
+ * The road closest to x, z. Looks further and further out until it finds one.
+ * maxC: the smallest road allowed, as a class number (3 leaves out lanes and service roads).
+ * rad: how far to look first, in metres.
+ * Returns { d distance, x, z the point on its centre line, t 0..1 along the segment, s segment, r road,
+ * hx, hz direction of the segment }, or null.
+ */
 export function nearRoad(x, z, maxC = 5, rad = 45) {
   let best = null,
     bd = 1e9;
@@ -180,7 +235,10 @@ export function nearRoad(x, z, maxC = 5, rad = 45) {
   }
   return best || (rad < 400 ? nearRoad(x, z, maxC, rad * 2.5) : null);
 }
-/** is the point on some carriageway other than road r? */
+/**
+ * Is x, z on the tarmac of any road other than r? Pass null for r to count every road.
+ * m adds a margin in metres.
+ */
 export function onRoad(x, z, r, m = 0) {
   for (const s of M.rg.near(x, z, 12, tmp)) {
     if (s.r === r) continue;
@@ -193,11 +251,15 @@ export function onRoad(x, z, r, m = 0) {
   return false;
 }
 const wl = [];
-/** push a circle out of walls; returns the summed normal or null */
+/**
+ * Pushes a circle out of the walls. p is { x, z } and is changed; rad is its radius in metres.
+ * Returns the direction it was pushed as [x, z], or null if it touched nothing.
+ */
 export function collide(p, rad) {
   let nx = 0,
     nz = 0,
     hit = false;
+  // twice, because leaving one wall can push into another
   for (let it = 0; it < 2; it++)
     for (const s of M.wg.near(p.x, p.z, rad, wl)) {
       const dx = s.bx - s.ax,
@@ -222,7 +284,10 @@ export function collide(p, rad) {
   const l = Math.hypot(nx, nz) || 1;
   return [nx / l, nz / l];
 }
-/** first wall along a ray, for the camera */
+/**
+ * Distance in metres to the first wall from x, z in the direction dx, dz (length 1), up to max.
+ * The camera uses it to stay out of buildings.
+ */
 export function ray(x, z, dx, dz, max) {
   let best = max;
   const n = Math.ceil(max / 8);
@@ -233,6 +298,7 @@ export function ray(x, z, dx, dz, max) {
       seen.add(s);
       const ex = s.bx - s.ax,
         ez = s.bz - s.az,
+        // where two lines cross: t along the ray, u along the wall
         den = dx * ez - dz * ex;
       if (Math.abs(den) < 1e-6) continue;
       const t = ((s.ax - x) * ez - (s.az - z) * ex) / den,
@@ -241,7 +307,10 @@ export function ray(x, z, dx, dz, max) {
     }
   return best;
 }
-/** flags lanes that something solid stands in, so routes and traffic go round */
+/**
+ * Walks along every street and sets blk on edges that something solid stands in, so that routes and
+ * traffic go round. Run it after the landmarks have added their walls. Returns how many were marked.
+ */
 export function markBlocked() {
   const N = M.nodes;
   let n = 0;
@@ -261,12 +330,17 @@ export function markBlocked() {
     }
   return n;
 }
-/** A* over the street graph */
+/**
+ * Finds a way through the streets from x0, z0 to x1, z1, using the A* search.
+ * any: may go the wrong way down one-way streets. It is tried by itself when there is no legal way.
+ * Returns a list of points [[x, z], ...], or an empty list if there is no way at all.
+ */
 export function route(x0, z0, x1, z1, any = false) {
   const s = nearRoad(x0, z0, 4),
     e = nearRoad(x1, z1, 4);
   if (!s || !e) return [];
   const N = M.nodes,
+    // G and H are the two ends of the street we are going to
     G = e.s.a,
     H = e.s.b,
     gx = N[G * 2],
@@ -274,6 +348,7 @@ export function route(x0, z0, x1, z1, any = false) {
     g = new Map(),
     from = new Map(),
     heap = [];
+  // ---- a small heap: push adds [score, node], pop takes the lowest score
   const push = (f, n) => {
     let i = heap.push([f, n]) - 1;
     while (i) {
@@ -300,14 +375,17 @@ export function route(x0, z0, x1, z1, any = false) {
     }
     return t;
   };
+  // a guess of what is left: the straight line
   const h = n => Math.hypot(N[n * 2] - gx, N[n * 2 + 1] - gz);
   for (const n of [s.s.a, s.s.b]) {
     const d = Math.hypot(N[n * 2] - s.x, N[n * 2 + 1] - s.z);
     g.set(n, d);
     push(d + h(n), n);
   }
+  // smaller roads, narrow streets and blocked edges cost more, so routes prefer the big ones
   const C = [1, 1.03, 1.1, 1.4, 2.2, 3.4],
     cost = E => E.l * C[E.r.c] * (E.r.w < 5 ? 1.9 : 1) * (E.blk ? 14 : 1);
+  // ---- the search
   let end = -1;
   const done = new Set();
   while (heap.length) {
@@ -338,6 +416,7 @@ export function route(x0, z0, x1, z1, any = false) {
         }
       }
   }
+  // ---- no legal way: build the list of reversed edges once, then try again
   if (end < 0) {
     if (any) return [];
     if (!M.back) {
@@ -346,10 +425,13 @@ export function route(x0, z0, x1, z1, any = false) {
     }
     return route(x0, z0, x1, z1, true);
   }
+  // ---- walk back from the end to the start
   const out = [[e.x, e.z]];
   for (let n = end; n !== undefined; n = from.get(n)) out.push([N[n * 2], N[n * 2 + 1]]);
   out.push([s.x, s.z]);
   return out.reverse();
 }
+/** Metres on the map to [latitude, longitude]. */
 export const toLL = (x, z) => [M.o[0] - z / M.o[3], M.o[1] + x / M.o[2]];
+/** Latitude and longitude to [x, z] in metres on the map. */
 export const fromLL = (la, lo) => [(lo - M.o[1]) * M.o[2], -(la - M.o[0]) * M.o[3]];

@@ -1,6 +1,8 @@
 # কলকাতা · Kolkata, an open city
 
-**[Play it](https://kolkata-open-city.vercel.app)**
+**[Play it](https://kolkata-open-city.vercel.app)** · [Contribute](CONTRIBUTING.md) · [How it works](docs/ARCHITECTURE.md)
+
+[![Check](https://github.com/debojyoti10CC/kolkata-open-city/actions/workflows/check.yml/badge.svg)](https://github.com/debojyoti10CC/kolkata-open-city/actions/workflows/check.yml)
 
 An open-world story game set in central Kolkata during Durga Puja. It runs in the browser, with no install and no account.
 
@@ -40,18 +42,37 @@ On a phone, use the stick on the left and the buttons on the right. A laptop or 
 
 ## Run it
 
+You need [Node.js](https://nodejs.org) 22 or newer.
+
 ```sh
+git clone https://github.com/debojyoti10CC/kolkata-open-city.git
+cd kolkata-open-city
 npm install
 npm run dev
 ```
 
-`npm run build` writes the site to `dist`, which any static host can serve.
+Then open http://localhost:5178. There are no keys or accounts to set up.
 
-To rebuild the city from newer map data, run `sh tools/fetch-osm.sh`, then `npm run data`.
+| Command | |
+|---|---|
+| `npm run dev` | The game, reloading as you edit |
+| `npm run build` | The finished site, in `dist`. Any static host can serve it |
+| `npm test` | Plays the controls, a fare, a tram ride and all six missions in a hidden Chrome |
+| `npm run lint` | Checks the code style. `npm run format` fixes it |
+| `npm run data` | Rebuilds the city from newer map data. Run `sh tools/fetch-osm.sh` first |
 
-With the dev server on port 5178 (`npx vite --port 5178`), `node tools/play.mjs m1` has an autopilot play a mission, and `node tools/roads.mjs` lists any wall standing in a road. `node tools/walk.mjs` checks that left goes left, on keys and on touch.
+## Help build it
 
-## Credits
+Know a corner of Kolkata that is wrong or missing? You are who this needs, whether or not you write code.
+
+- [Report a place, a bug or an idea](https://github.com/debojyoti10CC/kolkata-open-city/issues/new/choose)
+- [Good first issues](https://github.com/debojyoti10CC/kolkata-open-city/labels/good%20first%20issue)
+- [How to contribute](CONTRIBUTING.md), with recipes for shop signs, places and dialogue
+- [How the code works](docs/ARCHITECTURE.md)
+
+## Credits and licence
+
+The code is under the [MIT licence](LICENSE). The map data has its own licence, below.
 
 - Streets, buildings, water, parks and tram lines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. `public/city.json` is derived from that data and is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
 - The game does not contain Google map data. It links out to Google Maps and Street View.

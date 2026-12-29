@@ -1,22 +1,41 @@
-// Rules, missions and life in the street.
+// Rules, missions and life in the street. This file ties the others together.
+// Main exports: Game (made once by main.js, which calls update, camera, hud and sound every frame) and
+// Pilot (steers a car along a route).
+// Where to look: ui() keys and buttons, init() the people at their places, mission() and m1 to m6 the
+// story, useCar() and act() the F and E keys, fareTick() taxi fares, update() everything that moves.
+//
+// Short names on the Game:
+//   p    the Player            tr   Traffic             ppl  People          snd  Sound
+//   m    the mission being played, or null              next the person to talk to for the next one
+//   goal where you must go { x, z, r radius }           pin  the spot you chose on the map
+//   route  points [x, z] to follow                      waits  things that until() and sleep() wait for
+//   cast the people who speak  hail  someone waving for a taxi               fare the fare being driven
+//   cine close-up while talking        shot  a fixed camera        env.st  hour, rain and wetness to aim for
+// Elsewhere: x, z metres (z grows to the south), h heading of a car in radians, q an answer from
+// nearRoad, st is env.st, dt seconds since the last frame. M is the map, L the landmarks.
 import * as THREE from 'three';
-import { M, nearRoad, route, fromLL, toLL, collide, hash } from './geo.js';
+import { M, nearRoad, route, fromLL, hash } from './geo.js';
 import { U } from './env.js';
 import { L } from './landmarks.js';
 import { Car, Player } from './player.js';
 import { Traffic } from './traffic.js';
 import { People, Crowd } from './people.js';
-import { def, durga, lod } from './vehicles.js';
+import { durga, lod } from './vehicles.js';
 import { Sound } from './audio.js';
-import { $, PLACES, mini, Map as PaperMap, gmaps, gview, drawMap } from './ui.js';
+import { $, PLACES, mini, Map as PaperMap, drawMap } from './ui.js';
 import { MISSIONS, LINES, DAYS } from './story.js';
 import { glowTex } from './textures.js';
+// KEY: the name of the saved game in the browser. cl keeps a number between two limits.
+// ang brings an angle into -PI..PI
 const KEY = 'kolkata-open-city',
   TAU = Math.PI * 2,
   cl = THREE.MathUtils.clamp,
   ang = a => Math.atan2(Math.sin(a), Math.cos(a));
+/** Thrown inside a mission when it is given up or lost. The message says why. */
 class Quit extends Error {}
+/** The game itself: what you own, what you are doing, and all that moves around you. */
 export class Game {
+  /** scene, cam and env come from main.js. Q holds the detail settings, such as Q.people and Q.cars. */
   constructor(scene, cam, env, Q) {
     Object.assign(this, { scene, cam, env, Q });
     this.ppl = new People(scene, Q.people + 60);
@@ -41,6 +60,7 @@ export class Game {
     this.cars = [];
     this.running = false;
     this.m = null;
+    // hours of game time per second: an hour lasts 75 seconds
     this.clock = 1 / 75;
     this.day = 0;
     this.hold = 0;
@@ -49,6 +69,7 @@ export class Game {
     this.fw = [];
     this.t = 0;
     this.cine = null;
+    // ---- the saved game, if there is one
     try {
       const s = JSON.parse(localStorage.getItem(KEY) || 'null');
       if (s) {
@@ -62,7 +83,7 @@ export class Game {
     drawMap();
     this.map = new PaperMap(this);
     this.mg = $('#mini').getContext('2d');
-    // beacon and road arrows
+    // ---- the beacon over a goal, and the arrows on the road
     const cg = new THREE.CylinderGeometry(1, 1, 1, 40, 1, true).translate(0, 0.5, 0),
       cm = new THREE.ShaderMaterial({
         transparent: true,
@@ -109,7 +130,7 @@ export class Game {
     this.arrows.count = 0;
     this.arrows.renderOrder = 6;
     scene.add(this.arrows);
-    // headlights
+    // ---- headlights (hl), and a few real lights that move to the nearest street lamps (pl)
     this.hl = [-1, 1].map(() => {
       const l = new THREE.SpotLight(0xffe2b0, 0, 60, 0.5, 0.65, 1.3);
       scene.add(l, l.target);
@@ -120,7 +141,7 @@ export class Game {
       scene.add(l);
       return l;
     });
-    // smoke and dust
+    // ---- smoke and dust. sm: i next to use, N how many, p positions, a [opacity, size], v speeds
     const N = 160,
       g = new THREE.BufferGeometry();
     this.sm = {
@@ -160,7 +181,7 @@ export class Game {
     );
     this.smoke.frustumCulled = false;
     scene.add(this.smoke);
-    // rubber left on the road
+    // ---- rubber left on the road. rb: i next to use, N how many, p corners, l last spot of each wheel
     {
       const N = 420,
         g = new THREE.BufferGeometry(),
@@ -183,7 +204,7 @@ export class Game {
       this.skids.renderOrder = 4;
       scene.add(this.skids);
     }
-    // sparks for sparklers and fireworks
+    // ---- fireworks. fk: i next to use, N how many, p positions, c colours, v [x, y, z speed, seconds left]
     const FN = 1400,
       fg = new THREE.BufferGeometry();
     this.fk = {
@@ -211,6 +232,12 @@ export class Game {
     this.boats();
     this.ui();
   }
+  /**
+   * The spot on the nearest road to a latitude and longitude.
+   * maxC: smallest road class allowed. off: metres past the edge of the road, on the side of the real place;
+   * left out, the middle of the road.
+   * Returns { x, z, h heading along the road, q, face heading of a person who looks at the road }.
+   */
   ll(la, lo, maxC = 3, off = null) {
     const [x, z] = fromLL(la, lo),
       q = nearRoad(x, z, maxC),
@@ -224,9 +251,11 @@ export class Game {
       face: Math.atan2(q.x - (q.x - q.hz * s), q.z - (q.z + q.hx * s)),
     };
   }
+  /** Places the people, the tea stall and the trams. Called once, after the landmarks are built. */
   init() {
     const P = L.pandal,
       a = P.road;
+    // the spots that the missions use
     this.spot = {
       pandal: { x: P.front[0], z: P.front[1] },
       pandalRoad: { x: a.x, z: a.z, h: Math.atan2(-a.hz, a.hx) },
@@ -238,7 +267,8 @@ export class Game {
       ghat: this.ll(22.5683, 88.3405, 2),
       espl: this.ll(22.564, 88.3515, 1),
     };
-    // committee
+    // ---- the people at the pandal. W(u, v): u metres across its front, v metres out from it.
+    // mk(u, v, looks, heading) puts a person there
     const f = P.ry,
       c = Math.cos(f),
       s = Math.sin(f),
@@ -247,6 +277,7 @@ export class Game {
       const [x, z] = W(u, v);
       return this.ppl.add({ x, z, r, ...o });
     };
+    // ---- the cast. The names must match those in story.js
     this.cast = {
       'Haru Kaku': mk(-6.6, 12.6, { k: 1, top: '#e9e3d2', bot: '#f4f1e6', skin: '#a26a46' }),
       Mini: mk(6.4, 12.8, { k: 2, top: '#1f7a6d', bot: '#e0922f', skin: '#c08a60', s: 0.95, vis: false }),
@@ -279,6 +310,7 @@ export class Game {
       }),
     };
     this.dress();
+    // ---- dancers, and three dhakis with their drums
     this.dance = [];
     for (let i = 0; i < 14; i++) {
       const p = mk((hash(i, 2) - 0.5) * 15, (i % 2 ? 13 : 15) + hash(i, 3) * 3, {
@@ -291,6 +323,7 @@ export class Game {
       this.dance.push(p);
     }
     this.dhak = [];
+    // eslint-disable-next-line no-unused-vars
     const dm = new THREE.Group();
     for (const u of [-5.2, -3.6, 3.6]) {
       const p = mk(u, 11.6, { k: 1, top: '#c3203a', bot: '#f4f1e6', mode: 1 });
@@ -301,8 +334,10 @@ export class Game {
     this.tr.initTrams(6);
     this.fareT = 8;
   }
-  /** small things worn by the speaking cast */
+  /** Small things worn by the speaking cast: hair, glasses, scarves, jewellery. */
   dress() {
+    // ml(colour, roughness, metalness) makes a material.
+    // add(name, f) gives f a function A(shape, material, x, y, z, turn x, turn y, turn z) that adds a piece
     const ml = (c, r = 0.7, m = 0) =>
         new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m }),
       wh = ml(0xe6e2da, 0.95),
@@ -373,9 +408,11 @@ export class Game {
       A(new THREE.TorusGeometry(0.072, 0.005, 6, 24), ml(0xd9a441, 0.3, 0.9), 0, 1.385, 0.02, 1.3);
     });
   }
+  /** Just the x and z of o. */
   xz(o) {
     return { x: o.x, z: o.z };
   }
+  /** Hangs a feathered drum in front of the person p. */
   dhakDrum(p) {
     const g = new THREE.Group(),
       b = new THREE.Mesh(
@@ -404,12 +441,14 @@ export class Game {
     this.scene.add(g);
     p.drum = g;
   }
+  /** Builds the tea stall behind the spot s. */
   teaStall(s) {
     const g = new THREE.Group(),
       w = new THREE.MeshStandardMaterial({ color: 0x6b4124, roughness: 0.8 }),
       cl2 = new THREE.MeshStandardMaterial({ color: 0x2c6da8, roughness: 0.8, side: 2 }),
       al = new THREE.MeshStandardMaterial({ color: 0xc4c7c8, metalness: 0.9, roughness: 0.3 }),
       cy = new THREE.MeshStandardMaterial({ color: 0xa85a35, roughness: 0.9 });
+    // B(material, x, y, z, width, height, depth) adds a box
     const B = (m, x, y, z, a, b, c) => {
       const e = new THREE.Mesh(new THREE.BoxGeometry(a, b, c), m);
       e.position.set(x, y, z);
@@ -437,6 +476,7 @@ export class Game {
     g.position.set(s.x + Math.sin(s.face) * -0.75, 0, s.z + Math.cos(s.face) * -0.75);
     this.scene.add(g);
   }
+  /** Three ferries and six country boats, which go up and down the river. */
   boats() {
     this.bt = [];
     const w = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 0.8 }),
@@ -444,6 +484,7 @@ export class Game {
       bl = new THREE.MeshStandardMaterial({ color: 0x2467a8, roughness: 0.6 }),
       lt = new THREE.MeshStandardMaterial({ color: 0xffe9c0, emissive: 0xffc070, emissiveIntensity: 0 });
     this.boatL = lt;
+    // a hull of length l, width b and depth h, with a pointed bow
     const hull = (l, b, h) => {
       const s = new THREE.Shape();
       s.moveTo(-l / 2, -b / 2);
@@ -451,6 +492,7 @@ export class Game {
       s.quadraticCurveTo(l * 0.35, b * 0.6, -l / 2, b / 2);
       return new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false }).rotateX(-Math.PI / 2);
     };
+    // the course of the river
     const path = [
       [-1330, 900],
       [-1300, 300],
@@ -487,6 +529,7 @@ export class Game {
         o.castShadow = true;
       });
       this.scene.add(g);
+      // g model, f ferry, t 0..1 along the river, o metres off its middle, d direction, sp speed
       this.bt.push({
         g,
         f,
@@ -499,9 +542,11 @@ export class Game {
     this.bpath = path;
   }
   // ------ interface plumbing
+  /** Connects the keyboard, the mouse, the buttons and, on phones, the stick. Called once. */
   ui() {
     const D = document,
       k = this.keys;
+    // ---- keyboard
     addEventListener('keydown', e => {
       if (e.target.matches?.('input')) return;
       const c = e.code;
@@ -532,6 +577,7 @@ export class Game {
     });
     addEventListener('keyup', e => k.delete(e.code));
     addEventListener('blur', () => k.clear());
+    // ---- mouse and finger: looking around. lx and ly add up until the camera uses them
     const v = $('#view');
     let d = null;
     v.addEventListener('pointerdown', e => {
@@ -557,6 +603,7 @@ export class Game {
     addEventListener('pointerup', e => {
       if (d && d[2] == e.pointerId) d = null;
     });
+    // ---- buttons
     $('#mapbtn').onclick = () => this.openMap();
     $('#mapclose').onclick = () => this.closeMap();
     $('#menubtn').onclick = () => this.pause();
@@ -583,6 +630,7 @@ export class Game {
       $('#rainbtn').textContent = s.rainT ? 'Stop the rain' : 'Make it rain';
     };
     $('#talk').onclick = () => this.talkP?.();
+    // ---- phones: the round stick, and buttons that act as keys
     if (matchMedia('(pointer:coarse)').matches) {
       D.body.classList.add('touch');
       const st = $('#stick'),
@@ -620,6 +668,7 @@ export class Game {
       }
     }
   }
+  /** Shows the time on the clock, for example 7:05 pm. */
   showHour() {
     const h = this.env.st.hour,
       H = Math.floor(h) % 24,
@@ -631,6 +680,7 @@ export class Game {
       $('#hourl').textContent = s;
     }
   }
+  /** A small message for a few seconds. t: bold text. s: the smaller text after it. */
   toast(t, s = '') {
     const e = document.createElement('div');
     e.className = 'toast';
@@ -641,11 +691,13 @@ export class Game {
     setTimeout(() => e.classList.add('out'), 4200);
     setTimeout(() => e.remove(), 4800);
   }
+  /** Shows what to do now. Without t it hides the line. */
   obj(t) {
     $('#obj').hidden = !t;
     $('#objt').textContent = t || '';
     $('#objx').textContent = '';
   }
+  /** The big title card. a: small line above, t: title, bn: Bengali title, s: line below. */
   card(a, t, bn, s) {
     const c = $('#card');
     c.querySelector('small').textContent = a;
@@ -654,11 +706,13 @@ export class Game {
     c.querySelector('p').textContent = s || '';
     c.hidden = false;
     c.classList.remove('go');
+    // asking for the size makes the browser start the animation again
     void c.offsetWidth;
     c.classList.add('go');
     clearTimeout(this.cT);
     this.cT = setTimeout(() => (c.hidden = true), 4300);
   }
+  /** Goes dark, runs f, and comes back. */
   async fade(f) {
     $('#fade').classList.add('on');
     await this.sleep(0.55);
@@ -666,16 +720,19 @@ export class Game {
     await this.sleep(0.25);
     $('#fade').classList.remove('on');
   }
+  /** Opens the city map, which also stops the game. */
   openMap() {
     if (!this.running || this.talkP) return;
     document.exitPointerLock?.();
     this.mapOpen = true;
     this.map.open();
   }
+  /** Closes the city map. */
   closeMap() {
     this.mapOpen = false;
     $('#map').hidden = true;
   }
+  /** Opens the pause menu. */
   pause() {
     if (!this.running) return;
     document.exitPointerLock?.();
@@ -687,10 +744,12 @@ export class Game {
     $('#log').textContent =
       `Part ${Math.min(this.done + 1, 6)} of 6. ${this.seen.size} of ${PLACES.length} places found. ${this.fares} fares driven.`;
   }
+  /** Closes the pause menu. */
   resume() {
     this.paused = false;
     $('#pause').hidden = true;
   }
+  /** Saves the game in this browser. Nothing happens if storage is blocked. */
   save() {
     try {
       localStorage.setItem(
@@ -705,22 +764,27 @@ export class Game {
       );
     } catch {}
   }
+  /** Adds n rupees (or takes them, if below 0), says why, and saves. */
   pay(n, why) {
     this.money += n;
     $('#money').textContent = '₹' + this.money.toLocaleString('en-IN');
     if (why) this.toast((n < 0 ? '−₹' : '+₹') + Math.abs(n).toLocaleString('en-IN'), why);
     this.save();
   }
+  /** Whatever is moving you: car, tram or your own feet. It has x and z. */
   me() {
     return this.p.pos;
   }
+  /** Which way you face, in radians clockwise from north, for the maps. */
   heading() {
     const c = this.p.car || this.p.tram?.cars[0];
     return c ? Math.atan2(Math.cos(c.h), Math.sin(c.h)) : Math.atan2(Math.sin(this.p.r), -Math.cos(this.p.r));
   }
+  /** True when no mission, talk or fare is going on. */
   free() {
     return !this.m && !this.busy && !this.fare;
   }
+  /** The coloured dots for both maps. See the top of ui.js for what a mark is. */
   marks() {
     const o = [];
     if (this.goal) o.push({ x: this.goal.x, z: this.goal.z, c: '#f08c00', r: 7, pin: 1 });
@@ -730,10 +794,12 @@ export class Game {
     if (this.hail) o.push({ x: this.hail.x, z: this.hail.z, c: '#1c9b5e', r: 5 });
     return o;
   }
+  /** Sets a route to x, z. */
   setPin(x, z) {
     this.pin = { x, z };
     this.reroute(true);
   }
+  /** Finds the way to the goal, or else to the pin. */
   reroute(f) {
     const g = this.goal || this.pin;
     if (!g) {
@@ -746,10 +812,13 @@ export class Game {
     if (this.route.length) this.route.push([g.x, g.z]);
     this.rt = 0;
   }
+  /** Puts you in your car on the road nearest to x, z. */
   warp(x, z, h) {
     const q = nearRoad(x, z, 3);
     const c = this.p.car || this.taxi;
+    // a quarter of the width to the left, to keep left
     const o = q.r.w * 0.24;
+    // eslint-disable-next-line no-unused-vars
     const H = h ?? Math.atan2(-q.hz, q.hx);
     this.p.leave();
     this.p.tram = null;
@@ -760,13 +829,16 @@ export class Game {
     c.pose();
     this.p.enter(c);
     this.p.sy = undefined;
+    // a camera this far off jumps to its place instead of gliding
     this.p.cam.set(1e6, 0, 0);
     this.clear(c.x, c.z, 14);
     this.reroute();
   }
+  /** Removes traffic within r metres of x, z. */
   clear(x, z, r) {
     for (const a of [...this.tr.a]) if (Math.hypot(a.x - x, a.z - z) < r) this.tr.drop(a);
   }
+  /** The R key: back to the nearest road. */
   unstick() {
     const m = this.me(),
       q = nearRoad(m.x, m.z, 3);
@@ -778,6 +850,7 @@ export class Game {
     }
   }
   // ------ start
+  /** Starts playing. who: 'm' or 'f'. cont: go on with the saved game. */
   async begin(who, cont) {
     const s = cont && this.saved;
     this.p.dress(s ? s.who : who);
@@ -790,6 +863,7 @@ export class Game {
       });
       this.fares = s.fares || 0;
     }
+    // ---- the taxi waits beside the pandal
     const r = this.spot.pandalRoad;
     this.taxi = new Car(this.scene, 'taxi', r.x + r.h * 0, r.z, r.h);
     this.cars.push(this.taxi);
@@ -798,6 +872,7 @@ export class Game {
     this.taxi.x += q.hz * lo + q.hx * 7;
     this.taxi.z += -q.hx * lo + q.hz * 7;
     this.taxi.pose();
+    // ---- you, in front of it
     const f = this.spot.pandal;
     this.p.x = f.x;
     this.p.z = f.z;
@@ -816,6 +891,7 @@ export class Game {
     this.card(DAYS[this.day], 'Kolkata', 'কলকাতা', 'Find Haru Kaku outside the pandal');
     this.hint();
   }
+  /** Reminds you of the controls. */
   hint() {
     this.toast(
       document.body.classList.contains('touch')
@@ -824,6 +900,7 @@ export class Game {
       'Esc for time, weather and sound',
     );
   }
+  /** Finds who has the next mission. */
   setNext() {
     const m = MISSIONS[this.done];
     if (!m) {
@@ -833,14 +910,20 @@ export class Game {
     const c = this.cast[m.who];
     this.next = { x: c.x, z: c.z, m };
   }
-  // ------ mission language
+  // ------ mission language: a mission reads from top to bottom, and "await" waits for you to do it
+  /** Waits until f() is true. Throws Quit if the mission is given up first. */
   until(f) {
     return new Promise((res, rej) => this.waits.push({ f, res, rej, m: this.m }));
   }
+  /** Waits s seconds of game time. Goes on even if the mission is given up. */
   sleep(s) {
     const e = this.t + s;
     return new Promise(res => this.waits.push({ f: () => this.t >= e, res, rej: res, m: null }));
   }
+  /**
+   * Sends you to x, z and waits until you are within r metres. text: what to show.
+   * o.stop: you must also stand almost still. o.car: you must be in this car.
+   */
   async go(x, z, r, text, o = {}) {
     this.goal = { x, z, r };
     this.obj(text);
@@ -861,11 +944,13 @@ export class Game {
     }
     this.snd.blip();
   }
+  /** Plays lines of dialogue, each [name, text], with a close-up of whoever speaks. */
   async talk(lines) {
     this.busy = true;
     $('#talk').hidden = false;
     document.body.classList.add('talking');
     for (const [n, t] of lines) {
+      // this.extra: speakers who are not in the cast
       const c = this.cast[n] || this.extra?.[n];
       $('#talk b').textContent = n;
       const p = $('#talk p');
@@ -884,6 +969,7 @@ export class Game {
         this.talkP = () => {
           if (this.t > e) r();
         };
+        // auto is set by the tests: go on by itself after this many seconds
         if (this.auto) this.waits.push({ f: () => this.t > e + this.auto, res: r, rej: r, m: null });
       });
       if (c) c.mode = 0;
@@ -894,6 +980,7 @@ export class Game {
     $('#talk').hidden = true;
     document.body.classList.remove('talking');
   }
+  /** Plays the mission m (from MISSIONS) from its first line to its reward, or until it is given up. */
   async mission(m) {
     this.m = m;
     const st = this.env.st;
@@ -904,6 +991,7 @@ export class Game {
       $('#day').textContent = DAYS[m.day];
       await this.talk(LINES[m.id]);
       this.card(`Part ${m.day + 1}`, m.t, m.bn, m.sum);
+      // runs m1(), m2() ...
       await this[m.id](st);
       this.done++;
       this.m = null;
@@ -911,6 +999,7 @@ export class Game {
       this.snd.good();
       this.save();
       this.setNext();
+      // ---- on to the next day
       if (this.done < 6) {
         const n = MISSIONS[this.done];
         await this.sleep(2.6);
@@ -924,6 +1013,7 @@ export class Game {
           });
         this.toast(DAYS[n.day], `${n.who} is looking for you`);
       }
+      // ---- given up or lost: put everything back. Real errors go on to the console
     } catch (e) {
       if (!(e instanceof Quit)) throw e;
       this.m = null;
@@ -944,12 +1034,14 @@ export class Game {
       this.tr.jam = 1;
     }
   }
+  /** Ends the mission. why: the reason shown, if it was lost. */
   giveUp(why) {
     if (!this.m) return;
     const m = this.m;
     for (const w of this.waits.filter(w => w.m == m)) w.rej(new Quit(why || ''));
     this.waits = this.waits.filter(w => w.m != m);
   }
+  /** The bar on the screen. l: name, v: 0..1, c: colour. Without values it is hidden. */
   meter(l, v, c) {
     const e = $('#meter');
     e.hidden = l === undefined;
@@ -958,12 +1050,14 @@ export class Game {
     $('#mb').style.width = cl(v, 0, 1) * 100 + '%';
     $('#mb').style.background = c || '#f2b410';
   }
+  /** Puts a car you may drive on the street and returns it. i picks its colour. */
   own(kind, x, z, h, i = 0) {
     const c = new Car(this.scene, kind, x, z, h, i);
     this.cars.push(c);
     this.clear(x, z, 12);
     return c;
   }
+  /** Removes the car c, and puts you out of it first. */
   rm(c) {
     if (this.p.car === c) this.p.leave();
     const i = this.cars.indexOf(c);
@@ -972,6 +1066,7 @@ export class Game {
       c.dispose();
     }
   }
+  /** Waits until you are in your taxi. If it is more than 60 m away it is brought to you. */
   async inTaxi() {
     if (this.p.car !== this.taxi) {
       const m = this.me();
@@ -990,6 +1085,7 @@ export class Game {
       this.goal = null;
     }
   }
+  /** Mission 1: fetch Mini from Howrah Station. */
   async m1(st) {
     await this.inTaxi();
     const h = this.spot.howrah;
@@ -998,6 +1094,7 @@ export class Game {
     mini.x = h.x - h.q.hz * (h.q.r.w / 2 + 1.5);
     mini.z = h.z + h.q.hx * (h.q.r.w / 2 + 1.5);
     mini.vis = true;
+    // cleanup runs when a mission ends in any way
     this.cleanup = () => {
       Object.assign(mini, home);
       mini.vis = this.done > 0;
@@ -1013,14 +1110,18 @@ export class Game {
     await this.talk(LINES.m1c);
     this.pay(500, 'From Haru Kaku, for petrol');
   }
+  /** Mission 2: carry tea to Writers' Building without spilling it. */
   async m2() {
     await this.inTaxi();
     const w = this.spot.writers;
+    // tea: how much is left, 0..1. T: seconds left
     let tea = 1,
       T = 360;
     const c = this.taxi;
     let pv = c.vf,
+      // eslint-disable-next-line no-unused-vars
       ph = c.yr;
+    // tick runs on every frame. a: braking or speeding up, l: cornering, both in m/s2
     const tick = dt => {
       const a = Math.abs(c.vf - pv) / Math.max(dt, 0.001),
         l = Math.abs(c.yr * c.vf);
@@ -1044,9 +1145,11 @@ export class Game {
     await this.talk(LINES.m2c);
     this.pay(1000 + Math.round(tea * 10) * 100, `${Math.max(1, Math.round(tea * 5))} full cups of five`);
   }
+  /** Mission 3: race Montu round the Maidan. */
   async m3() {
     await this.inTaxi();
     const s = this.spot.espl,
+      // the gates
       LLs = [
         [22.5572, 88.351],
         [22.5528, 88.3503],
@@ -1055,6 +1158,7 @@ export class Game {
         [22.564, 88.3515],
       ].map(([a, b]) => this.ll(a, b, 1));
     await this.go(s.x, s.z, 9, 'Line up at Esplanade', { stop: 1, car: this.taxi });
+    // ---- the whole way round, for Montu to follow
     const full = [];
     let p = s;
     for (const q of LLs) {
@@ -1062,6 +1166,7 @@ export class Game {
       full.push(...(full.length ? r.slice(1) : r));
       p = q;
     }
+    // ---- both cars on the line, side by side
     const t = this.taxi,
       d = Math.atan2(-(full[3][1] - full[0][1]), full[3][0] - full[0][0]);
     t.h = d;
@@ -1087,9 +1192,11 @@ export class Game {
     this.freeze = false;
     this.big('Go');
     R.go = true;
+    // k: your next gate. R.k: Montu's
     let done = 0,
       k = 0;
     this.tick = () => {
+      // left(o, i): metres still to go for car o from gate i
       const left = (o, i) => {
         let l = 0,
           a = o;
@@ -1104,6 +1211,7 @@ export class Game {
         he = left(R, Math.min(R.k, LLs.length));
       const ahead = he - me;
       $('#objx').textContent = ahead > 0 ? '1st' : '2nd';
+      // Montu slows down when he is ahead, and hurries when he is behind
       R.ap.max = ahead < -90 ? 13 : ahead < -35 ? 18 : cl(25 + ahead * 0.05, 18, 34);
       if (R.k >= LLs.length && k < LLs.length - 0 && !done) this.giveUp('Montu got there first');
     };
@@ -1127,6 +1235,7 @@ export class Game {
     await this.talk(LINES.m3w);
     this.pay(5000, 'Montu, counting it twice');
   }
+  /** Mission 4: drive the goddess from Kumortuli to the pandal, gently. */
   async m4() {
     const k = this.spot.kumor,
       q = k.q,
@@ -1135,6 +1244,7 @@ export class Game {
       pt = new Pilot(rt),
       A = pt.at(5, 0, 0),
       tk = this.own('truck', A[0], A[1], A[2]);
+    // move the taxi out of the way of the truck
     {
       const t = this.taxi,
         fx = Math.cos(A[2]),
@@ -1153,6 +1263,7 @@ export class Game {
     d.position.set(-1, 0.95, 0);
     d.rotation.y = Math.PI / 2;
     tk.v.body.add(d);
+    // ok: she has arrived, so the truck is already gone
     let ok = 0;
     this.cleanup = () => {
       if (!ok) this.rm(tk);
@@ -1160,6 +1271,7 @@ export class Game {
     this.goal = { x: tk.x, z: tk.z, r: 3 };
     this.obj('Get in the truck');
     await this.until(() => this.p.car === tk);
+    // hp: how whole she is, 0..1. Hard corners, brakes and knocks harm her
     let hp = 1;
     let pv = 0;
     this.tick = dt => {
@@ -1194,6 +1306,7 @@ export class Game {
     await this.talk(LINES.m4c);
     this.pay(8000, 'The para passed a hat round');
   }
+  /** Mission 5: fetch three dhakis in the rain. */
   async m5(st) {
     st.rainT = 1;
     st.wetT = 1;
@@ -1215,6 +1328,7 @@ export class Game {
       return p;
     });
     this.cleanup = () => men.forEach(p => this.ppl.remove(p));
+    // T: seconds left. fl: seconds until the next lightning
     let T = 870,
       fl = 5;
     this.tick = dt => {
@@ -1247,10 +1361,12 @@ export class Game {
     this.pay(6000, 'The last of the twenty thousand');
     st.rainT = 0;
   }
+  /** Mission 6: lead the procession to the ghat, slowly. */
   async m6(st) {
     const e = this.spot.espl,
       g = this.spot.ghat;
     let tk;
+    // pr: the people walking behind. Each has p.pr: metres along the truck (below 0 is behind it) and to its side
     const pr = [];
     await this.fade(() => {
       const r = route(e.x, e.z, g.x, g.z);
@@ -1279,6 +1395,7 @@ export class Game {
       this.rm(tk);
     };
     this.tr.jam = 0.35;
+    // far: how far the procession is left behind, 0..1
     let far = 0;
     this.tick = dt => {
       const c = Math.cos(tk.h),
@@ -1319,11 +1436,15 @@ export class Game {
     await this.immerse(tk, pr);
     this.pay(1962, 'For Taxi 1962');
   }
+  /** The immersion: the goddess goes into the river, with fireworks. tk is the truck. */
   async immerse(tk, pr) {
     const kk = this.cast['Haru Kaku'],
       mi = this.cast.Mini,
+      // eslint-disable-next-line no-unused-vars
       a = { x: kk.x, z: kk.z, r: kk.r },
+      // eslint-disable-next-line no-unused-vars
       b = { x: mi.x, z: mi.z, r: mi.r };
+    // ---- look in wider and wider circles for the river. W is [x, z, direction x, direction z]
     let W = null;
     for (let r = 20; r < 420 && !W; r += 8)
       for (let k = 0; k < 24; k++) {
@@ -1352,6 +1473,7 @@ export class Game {
       );
       await this.sleep(0.5);
     }
+    // she sinks, faster and faster
     this.tick = dt => {
       y += dt;
       d.position.y = -3.2 - Math.pow(y / 7, 1.6) * 4.8;
@@ -1389,6 +1511,7 @@ export class Game {
       'Drive fares, ride the tram, find every place',
     );
   }
+  /** Huge text in the middle of the screen, such as 3, 2, 1. */
   big(t) {
     const b = $('#big');
     b.textContent = t;
@@ -1397,10 +1520,12 @@ export class Game {
     b.classList.add('go');
   }
   // ------ actions
+  /** What the F key would get into: ['own', car], ['ai', traffic vehicle], ['tram', tram] or null. */
   nearCar() {
     const p = this.p;
     let best = null,
       bd = 4.2;
+    // f(c, k): c is of sort k. Keep it if it is the nearest
     const f = (c, k) => {
       const d = Math.hypot(c.x - p.x, c.z - p.z) - (c.L || c.d?.L || 4) * 0.3;
       if (d < bd) {
@@ -1421,10 +1546,12 @@ export class Game {
     );
     return best;
   }
+  /** The horn. Traffic in front makes room. */
   beep() {
     this.snd.horn(this.p.car?.kind || 'taxi');
     if (this.p.car) this.tr.horn(this.p.car);
   }
+  /** The F key: get in, get out, or ride a tram. */
   useCar() {
     const p = this.p;
     if (this.freeze || this.talkP) return;
@@ -1455,6 +1582,7 @@ export class Game {
       this.snd.horn('tram');
       this.toast('Tram to wherever it goes', 'Oldest running tramway in Asia. F to hop off');
     } else {
+      // ---- borrow a vehicle from the traffic: it gets the full driving model
       const i = this.tr.a.indexOf(c);
       this.tr.a.splice(i, 1);
       const n2 = new Car(this.scene, c.kind, c.x, c.z, c.h, 0, c.v);
@@ -1463,6 +1591,7 @@ export class Game {
       this.toast('Borrowed', 'The owner is having tea');
     }
   }
+  /** The E key: talk to the person with the next mission. */
   act() {
     const p = this.p;
     if (this.talkP || this.busy) return;
@@ -1478,6 +1607,7 @@ export class Game {
     }
     if (this.near && !this.near.seen) this.find(this.near);
   }
+  /** You found the place p: a card, a postcard and 200 rupees. */
   find(p) {
     p.seen = true;
     this.seen.add(p.i);
@@ -1486,6 +1616,7 @@ export class Game {
     this.pay(200, `Postcard ${this.seen.size} of ${PLACES.length}`);
   }
   // ------ fares
+  /** Taxi fares, on every frame: someone waves, you stop beside them, the time runs. */
   fareTick(dt) {
     const p = this.p;
     if (this.m || this.busy || p.car?.kind != 'taxi') {
@@ -1498,11 +1629,13 @@ export class Game {
     if (this.fare) {
       const f = this.fare;
       f.T -= dt;
+      // f.T: seconds left for a tip
       $('#objx').textContent = Math.ceil(Math.max(0, f.T)) + ' s';
       return;
     }
     if (!this.hail) {
       this.fareT -= dt;
+      // ---- pick somebody on the footpath, 25 to 90 m away
       if (this.fareT < 0) {
         const c = this.crowd.w.filter(q => {
           const d = Math.hypot(q.x - p.car.x, q.z - p.car.z);
@@ -1516,6 +1649,7 @@ export class Game {
         this.fareT = 3;
       }
     } else {
+      // ---- someone is waving: have we stopped beside them, or left them behind?
       const h = this.hail,
         d = Math.hypot(h.x - p.car.x, h.z - p.car.z);
       if (d > 140 || !this.ppl.list.includes(h)) {
@@ -1524,6 +1658,7 @@ export class Game {
       } else if (d < 6.5 && Math.abs(p.car.vf) < 2) this.takeFare(h);
     }
   }
+  /** Drives the walker h to one of the famous places, 500 to 2600 m away, and pays you. */
   async takeFare(h) {
     this.hail = null;
     this.ppl.remove(h);
@@ -1539,6 +1674,7 @@ export class Game {
     const r = route(me.x, me.z, q.x, q.z);
     let l = 0;
     for (let i = 1; i < r.length; i++) l += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]);
+    // 60 rupees and 9 paise a metre. There is a tip if you average about 10 m/s
     const base = Math.round((60 + l * 0.09) / 10) * 10;
     this.fare = { T: l / 10.5 + 18, base };
     this.snd.blip();
@@ -1555,6 +1691,7 @@ export class Game {
     this.fareT = 6;
   }
   // ------ sparks
+  /** A firework at x, z in metres and height y, with n sparks. */
   burst(x, y, z, n = 90) {
     const f = this.fk,
       c = new THREE.Color().setHSL([0.12, 0.98, 0.33, 0.55, 0.8, 0.05][(Math.random() * 6) | 0], 0.9, 0.6);
@@ -1577,6 +1714,7 @@ export class Game {
     }
     if (this.snd.on) this.snd.tick(this.snd.c.currentTime + 0.15, 160, 0.6, 0.6, 0.35, this.snd.m);
   }
+  /** Moves the sparks: they slow down, fall and fade. */
   sparks(dt) {
     const f = this.fk;
     let any = 0;
@@ -1594,6 +1732,7 @@ export class Game {
       f.v[i * 4 + 1] = f.v[i * 4 + 1] * q - 5 * dt;
       f.v[i * 4 + 2] *= q;
       for (let k = 0; k < 3; k++) f.p[i * 3 + k] += f.v[i * 4 + k] * dt;
+      // L: seconds this spark has left
       const L = (f.v[i * 4 + 3] -= dt);
       if (L < 0.7) {
         const s = Math.exp(-dt * 4);
@@ -1608,6 +1747,7 @@ export class Game {
       this.fire.geometry.attributes.color.needsUpdate = true;
     }
   }
+  /** A puff of dust at x, z. s: size in metres. a: opacity 0..1. */
   puff(x, z, s, a) {
     const m = this.sm,
       i = (m.i = (m.i + 1) % m.N);
@@ -1616,15 +1756,18 @@ export class Game {
     m.v[i] = [(Math.random() - 0.5) * 0.9, 0.5 + Math.random() * 0.6, (Math.random() - 0.5) * 0.9, 1];
   }
   // ------ every frame
+  /** Moves the whole world by dt seconds. */
   update(dt) {
     this.t += dt;
     const p = this.p,
       k = this.keys,
       st = this.env.st;
+    // ---- input. mx: right, my: forward, each -1..1. hb: hand brake
     const D = (a, b) => (k.has(a) || k.has(b) ? 1 : 0);
     let mx = D('KeyD', 'ArrowRight') - D('KeyA', 'ArrowLeft') + this.touch.x,
       my = D('KeyW', 'ArrowUp') - D('KeyS', 'ArrowDown') - this.touch.y,
       hb = k.has('Space');
+    // the tests and the film steer through this
     if (this.drive) {
       [my, mx, hb] = this.drive(p.car) || [0, 0, 0];
     }
@@ -1633,6 +1776,7 @@ export class Game {
       hb = !!p.car;
     }
     if (!this.m) st.hour = (st.hour + dt * this.clock) % 24;
+    // ---- you: driving or walking
     if (p.car) {
       const c = p.car;
       c.step(dt, cl(my, -1, 1), cl(mx, -1, 1), hb);
@@ -1660,6 +1804,7 @@ export class Game {
         my,
         k.has('ShiftLeft') || k.has('ShiftRight') || Math.hypot(this.touch.x, this.touch.y) > 0.92,
       );
+    // ---- your other cars: Montu's has a Pilot (ap), the rest roll to a stop
     for (const c of this.cars)
       if (c !== p.car) {
         if (c.go && c.ap) {
@@ -1679,6 +1824,7 @@ export class Game {
           c.body(dt);
         }
       }
+    // ---- traffic and people. mv is what walkers jump away from
     const m = this.me();
     const obs = this.obs();
     this.tr.update(dt, m.x, m.z, p.car || p.tram ? obs : [...obs, { x: p.x, z: p.z, L: 0.8, W: 0.8 }]);
@@ -1689,6 +1835,7 @@ export class Game {
     this.crowd.update(dt, m.x, m.z, mv);
     this.beats(dt);
     this.sparks(dt);
+    // ---- the mission: its own tick, then everything that until() and sleep() wait for
     this.tick?.(dt);
     for (const w of [...this.waits]) {
       if (!this.waits.includes(w)) continue;
@@ -1697,11 +1844,13 @@ export class Game {
         w.res();
       }
     }
+    // ---- fares, places to find, and the route
     if (this.running) {
       this.fareTick(dt);
       this.places.forEach(q => (q.d = Math.hypot(q.x - m.x, q.z - m.z)));
       this.near = this.places.reduce((a, b) => (a.d < b.d ? a : b));
       if (
+        // the Victoria Memorial and Eden Gardens are big, so they count from further away
         this.near.d < (this.near.i == 11 || this.near.i == 7 ? 150 : 95) &&
         !this.near.seen &&
         !this.busy &&
@@ -1715,6 +1864,7 @@ export class Game {
         this.arrows.count = 0;
       }
       this.rt = (this.rt || 0) + dt;
+      // more than 24 m off the route: find a new one
       if (this.route && this.rt > 1.2) {
         this.rt = 0;
         let d = 1e9;
@@ -1730,7 +1880,7 @@ export class Game {
         if (d > 24) this.reroute();
       }
     }
-    // sm
+    // ---- smoke: fades, grows and drifts
     {
       const s = this.sm;
       for (let i = 0; i < s.N; i++) {
@@ -1743,6 +1893,7 @@ export class Game {
         this.smoke.geometry.attributes.a.needsUpdate = true;
     }
     this.lights(m);
+    // ---- hair, glasses and so on follow the person who wears them
     for (const n in this.cast) {
       const p = this.cast[n];
       if (p.acc) {
@@ -1753,6 +1904,7 @@ export class Game {
       }
     }
     this.ppl.draw(this.cam);
+    // ---- vehicles far away become simpler
     {
       const c = this.cam.position,
         nt = U.night.value > 0.05 || U.rain.value > 0.2,
@@ -1760,6 +1912,7 @@ export class Game {
       for (const a of this.tr.a) lod(a.v, Math.hypot(a.x - c.x, a.z - c.z) * z, nt);
       for (const a of this.cars) if (a.v) lod(a.v, Math.hypot(a.x - c.x, a.z - c.z) * z, nt);
     }
+    // ---- boats
     for (const b of this.bt) {
       b.t += b.sp * dt * b.d;
       if (b.t < 0.02 || b.t > 0.98) b.d *= -1;
@@ -1784,9 +1937,11 @@ export class Game {
     this.boatL.emissiveIntensity = U.night.value * 2.5;
     U.hero.value.set(m.x, 0, m.z);
   }
+  /** The cars that traffic must stop for. */
   obs() {
     return this.p.tram ? this.cars : this.cars;
   }
+  /** The dancing at the pandal, and this.puja, 0..1: how close you are to the drums. */
   beats(dt) {
     const P = L.pandal,
       m = this.me(),
@@ -1800,6 +1955,7 @@ export class Game {
         if (p.drum) p.drum.position.y = 0.98 + Math.abs(Math.sin(this.t * 8.8)) * 0.03;
       }
   }
+  /** Headlights and street lamps. m is where you are. */
   lights(m) {
     const n = Math.max(U.night.value, U.rain.value * 0.5),
       c = this.p.car;
@@ -1816,6 +1972,7 @@ export class Game {
       l.target.position.set(c.x + fx * 18 - fz * s * 1.3, 0, c.z + fz * 18 + fx * s * 1.3);
     });
     if (this.pl.length && U.night.value > 0.05) {
+      // look for the nearest lamps only now and then. Each is [x, z, heading, road class, 1 if it has three globes]
       this.lt = (this.lt || 0) + 1;
       if (this.lt % 12 == 1 && this.lamps) {
         const cd = this.cam.getWorldDirection(new THREE.Vector3());
@@ -1837,8 +1994,10 @@ export class Game {
       });
     } else this.pl.forEach(l => (l.intensity = 0));
   }
+  /** Points the camera: a fixed shot, a close-up while talking, or behind you. */
   camera(dt) {
     const p = this.p;
+    // ---- shot: p where the camera is, l what it looks at, f the lens in degrees
     if (this.shot) {
       const s = this.shot;
       this.cam.position.set(...s.p);
@@ -1850,6 +2009,7 @@ export class Game {
       this.lx = this.ly = 0;
       return;
     }
+    // ---- cine: p who is talking, t seconds so far, s which side of the face
     if (this.cine) {
       const c = this.cine;
       c.t += dt;
@@ -1870,6 +2030,7 @@ export class Game {
       p.b.vis = false;
       return;
     }
+    // ---- the close-up is over: jump back
     if (this.wasC) {
       this.wasC = 0;
       p.b.vis = !p.car && !p.tram;
@@ -1881,6 +2042,7 @@ export class Game {
     p.camera(this.cam, dt, this.lx, this.ly);
     this.lx = this.ly = 0;
   }
+  /** Everything drawn over the world: beacon, arrows, small map, speed, street name and key hints. */
   hud(dt) {
     const p = this.p,
       m = this.me(),
@@ -1892,6 +2054,7 @@ export class Game {
       const r = g.r * 0.8;
       this.beacon.scale.set(r, this.goal ? 15 : 9, r);
     }
+    // ---- arrows on the road. First the nearest spot on the route: piece i0, bt 0..1 along it
     if (this.route && (this.goal || this.pin) && p.car) {
       let i0 = 0,
         bd = 1e9,
@@ -1913,10 +2076,11 @@ export class Game {
       const o = this._o || (this._o = new THREE.Object3D());
       let n = 0,
         acc = -(9 + ((this.t * 7) % 9)),
-        i = i0,
-        t = bt;
+        i = i0;
       let a = [R[i0 - 1][0] + (R[i0][0] - R[i0 - 1][0]) * bt, R[i0 - 1][1] + (R[i0][1] - R[i0 - 1][1]) * bt];
+      // eslint-disable-next-line no-unused-vars
       acc = 9 - ((this.t * 0) % 9);
+      // then an arrow every 9 m. need: metres to the next one
       let need = 10;
       while (i < R.length && n < 10) {
         const b = R[i],
@@ -1940,8 +2104,10 @@ export class Game {
       this.arrows.instanceMatrix.needsUpdate = true;
     } else this.arrows.count = 0;
     if (!this.running) return;
+    // ---- clock, small map and speed. ht counts frames, so slow things need not run on each one
     this.ht = (this.ht || 0) + 1;
     this.showHour();
+    // be: where the camera looks, in radians clockwise from north
     const cd = this.cam.getWorldDirection(this._v || (this._v = new THREE.Vector3())),
       be = Math.atan2(cd.x, -cd.z);
     if (this.ht % 2 == 0)
@@ -1957,6 +2123,7 @@ export class Game {
       $('#kmh').textContent = v;
       $('#needle').style.transform = `rotate(${-120 + Math.min(240, (v / 140) * 240)}deg)`;
     }
+    // ---- street name and key hints
     if (this.ht % 10 == 0) {
       const q = nearRoad(m.x, m.z, 5);
       const n = q?.r.b ? 'Howrah Bridge' : (q?.d < 25 && q.r.n) || this.wn || '';
@@ -1992,11 +2159,13 @@ export class Game {
         $('#prompt').innerHTML = h;
       }
     }
+    // ---- distance to the goal
     if (this.beacon.visible && this.goal) {
       const d = Math.hypot(this.goal.x - m.x, this.goal.z - m.z);
       $('#objd').textContent = d > 950 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m';
     } else $('#objd').textContent = '';
   }
+  /** Skid marks behind the back wheels of the car c while it slides on tarmac. */
   rubber(c) {
     const b = this.rb,
       on = c.skid > 0.3 && !c.off;
@@ -2015,6 +2184,7 @@ export class Game {
       const dx = x - l[0],
         dz = z - l[1],
         d = Math.hypot(dx, dz);
+      // a new piece every 35 cm. A jump of more than 4 m is a teleport, not a skid
       if (d < 0.35) return;
       b.l[k] = [x, z];
       if (d > 4) return;
@@ -2041,6 +2211,7 @@ export class Game {
       this.skids.geometry.attributes.position.needsUpdate = true;
     });
   }
+  /** Tells the sound what is going on. */
   sound() {
     const c = this.p.car;
     this.snd.frame({
@@ -2054,6 +2225,7 @@ export class Game {
     });
   }
 }
+/** The same test as inside() in geo.js: is x, z in the ring r? */
 const ins = (x, z, r) => {
   let c = false;
   for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2)
@@ -2061,11 +2233,16 @@ const ins = (x, z, r) => {
       c = !c;
   return c;
 };
-/** drives any Car along a polyline */
+/** Drives any Car along a list of points. Montu uses it, and so do the tests. */
 export class Pilot {
+  /**
+   * path: points [x, z]. max: top speed, m/s. o.off: metres left of the path.
+   * o.lat: how fast it takes corners, more is faster.
+   */
   constructor(path, max = 20, o = {}) {
     this.p = path;
     this.max = max;
+    // i, t: which piece of the path, and 0..1 along it. st: seconds stuck. rev: seconds left backing up
     this.i = 0;
     this.t = 0;
     this.off = o.off || 0;
@@ -2073,6 +2250,7 @@ export class Pilot {
     this.rev = 0;
     this.st = 0;
   }
+  /** The point d metres further along. Returns [x, z, heading], and a 1 after that if it is the end. */
   at(d, x, z) {
     let i = this.i,
       a = this.p[i],
@@ -2101,7 +2279,12 @@ export class Pilot {
       f = this.p.at(-2);
     return [e[0], e[1], Math.atan2(-(e[1] - f[1]), e[0] - f[0]), 1];
   }
+  /**
+   * What the driver of car c does now. obs: things to stop for.
+   * Returns [throttle -1..1, steer -1..1, hand brake], ready for Car.step.
+   */
   step(c, obs = []) {
+    // ---- where are we on the path? Only look a few pieces ahead
     let bd = 1e9;
     for (let j = this.i; j < Math.min(this.i + 7, this.p.length - 1); j++) {
       const a = this.p[j],
@@ -2117,10 +2300,12 @@ export class Pilot {
       }
     }
     this.i = this.ni ?? 0;
+    // ---- A: the point to steer at. d: how far we must turn to face it
     const v = Math.abs(c.vf),
       A = this.at(5 + v * 0.5);
     const w = Math.atan2(-(A[1] - c.z), A[0] - c.x),
       d = ang(w - c.h);
+    // ---- how fast: slower before corners
     let want = this.max;
     for (const q of [8, 16, 26, 40]) {
       if (q > 8 + v * 1.8) break;
@@ -2130,6 +2315,7 @@ export class Pilot {
     }
     if (Math.abs(d) > 1) want = Math.min(want, 6);
     if (A[3] && Math.hypot(A[0] - c.x, A[1] - c.z) < 4) want = 0;
+    // ---- something in front? After a long wait, push past slowly
     {
       const fx = Math.cos(c.h),
         fz = -Math.sin(c.h);
@@ -2159,6 +2345,7 @@ export class Pilot {
       } else this.wait = 0;
     }
     this.end = A[3] && Math.hypot(A[0] - c.x, A[1] - c.z) < 12;
+    // ---- stuck against something: back up for a moment
     if (v < 0.8 && want > 2) this.st += 0.016;
     else this.st = Math.max(0, this.st - 0.03);
     if (this.st > 1.3) {

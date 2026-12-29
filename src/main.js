@@ -1,3 +1,15 @@
+// Start of the game. Picks a quality level, builds the world, then runs the frame loop.
+//
+// There are no exports. boot() does everything and puts the main objects on window.K, which the
+// scripts in tools/ and the browser console use.
+//
+// Address options: ?q=low|mid|high forces a quality level, ?film and ?test stop the automatic loop
+// so that a script can call K.frame() itself.
+//
+// Short names: q = address options, Q = settings of the chosen quality level, g = the Game,
+// cam = camera, comp = effect composer, U = values shared by all shaders (see env.js),
+// CG = objects shared by city.js, L = objects shared by landmarks.js, ao = ambient occlusion,
+// spd / sp = the speed blur and its pass, tm = tone mapping, dpr = device pixel ratio.
 import * as Geo from './geo.js';
 import * as THREE from 'three';
 import {
@@ -31,6 +43,13 @@ import { vehLights } from './vehicles.js';
 import { Game } from './game.js';
 import { $ } from './ui.js';
 const q = new URLSearchParams(location.search);
+/**
+ * Quality levels. shadow: shadow map size in pixels. shadowR: half the width of the shadowed area, metres.
+ * rain: number of drops. refl: width of the mirror image in pixels, 0 turns reflections off.
+ * leaf: leaf cards per tree. treeN: metres up to which trees are drawn in full. people, cars: how many.
+ * lamps: real lights kept near the player. dpr: highest pixel ratio. ao: ambient occlusion, 0 off, 2 better.
+ * det: metres around the camera that get balconies, signs and so on. smaa: smooth edges, 1 on.
+ */
 const LEVEL = {
   low: {
     shadow: 1024,
@@ -78,6 +97,7 @@ const LEVEL = {
     smaa: 1,
   },
 };
+/** Final colour pass: a little more saturation and contrast, warm lights, cool shadows, dark corners, film grain. */
 class Grade extends Effect {
   constructor() {
     super(
@@ -107,6 +127,7 @@ class Grade extends Effect {
     );
   }
 }
+/** Blurs the edges of the picture outwards when driving fast. Uniform k is the strength, 0 is off. */
 class Speed extends Effect {
   constructor() {
     super(
@@ -129,13 +150,16 @@ class Speed extends Effect {
     );
   }
 }
+// loading times: window.PT collects [step, milliseconds since this script started]
 let pt = performance.now();
 window.PT = [];
+// prog(k) moves the loading bar, k from 0 to 1. pause() lets the browser draw it.
 const prog = k => {
     PT.push([+k.toFixed(2), Math.round(performance.now() - pt)]);
     $('#bar').style.transform = `scaleX(${k})`;
   },
   pause = () => new Promise(r => setTimeout(r));
+/** Loads the map, builds the scene and starts the loop. Runs once. */
 async function boot() {
   const renderer = new THREE.WebGLRenderer({
     canvas: $('#view'),
@@ -144,6 +168,7 @@ async function boot() {
     stencil: false,
     preserveDrawingBuffer: q.has('film'),
   });
+  // ---- choose a quality level from the graphics chip, unless the address says which
   const gl = renderer.getContext(),
     ex = gl.getExtension('WEBGL_debug_renderer_info'),
     gpu = ex ? gl.getParameter(ex.UNMASKED_RENDERER_WEBGL) : '';
@@ -167,6 +192,7 @@ async function boot() {
   renderer.info.autoReset = false;
   const scene = new THREE.Scene(),
     cam = new THREE.PerspectiveCamera(58, 1, 0.25, 6000);
+  // ---- the map, and the Bengali and English fonts that signs are drawn with
   await Promise.all([
     loadMap(),
     ...['700 40px "Baloo Da 2"', '400 40px Galada', '600 20px "Hind Siliguri"'].flatMap(f => [
@@ -179,6 +205,7 @@ async function boot() {
   U.noise.value = noiseTex();
   const env = makeEnv(renderer, scene, Q);
   await pause();
+  // landmarks go first: lamps and trees then keep clear of the walls they add. markBlocked() flags lanes with a wall in them.
   buildLandmarksFirst();
   function buildLandmarksFirst() {
     buildLandmarks(scene);
@@ -193,6 +220,7 @@ async function boot() {
   g.init();
   prog(0.95);
   await pause();
+  // ---- effects, in drawing order: scene, ambient occlusion, speed blur, then bloom, tone mapping and colour
   const comp = new EffectComposer(renderer, {
     frameBufferType: THREE.HalfFloatType,
     multisampling: 0,
@@ -233,6 +261,7 @@ async function boot() {
   const fx = [bloom, tm, new Grade()];
   if (Q.smaa) fx.push(new SMAAEffect({ preset: Q.smaa > 1 ? SMAAPreset.HIGH : SMAAPreset.MEDIUM }));
   comp.addPass(new EffectPass(cam, ...fx));
+  /** Fits the camera and all effects to the window. */
   const size = () => {
     const w = innerWidth,
       h = innerHeight;
@@ -245,17 +274,7 @@ async function boot() {
   size();
   // title view: slow drift past the river and the bridge
   let tt = 0;
-  const views = [
-    [
-      [-150, 26, -2115],
-      [-470, 30, -2300],
-    ],
-    [
-      [-864, 9, 2085],
-      [-864, 30, 2193],
-    ],
-    null,
-  ];
+  /** Camera of the title screen. dt in seconds. */
   const title = dt => {
     tt += dt;
     const a = tt * 0.02;
@@ -266,9 +285,15 @@ async function boot() {
       cam.updateProjectionMatrix();
     }
   };
+  // foc: where shadows are centred. f3: the way the camera looks. nf: frame counter
   const foc = new THREE.Vector3(),
     f3 = new THREE.Vector3();
   let nf = 0;
+  /**
+   * Moves the game on and draws one frame.
+   * @param {number} dt seconds since the last frame
+   * @param {{film?: boolean}} o film: run even when paused and build all nearby detail at once
+   */
   function frame(dt, o = {}) {
     if ((!g.paused && !g.mapOpen) || o.film) {
       g.update(dt);
@@ -278,6 +303,7 @@ async function boot() {
       g.lx = g.ly = 0;
     }
     cam.getWorldDirection(f3);
+    // centre the shadows, and below the building detail, a little ahead of the camera
     const sr = Q.shadowR;
     foc.set(cam.position.x + f3.x * sr * 0.62, 0, cam.position.z + f3.z * sr * 0.62);
     env.set(dt, cam, foc);
@@ -296,12 +322,15 @@ async function boot() {
     bloom.intensity = 0.42 + U.night.value * 0.45;
     tm.adaptive = false;
     renderer.toneMappingExposure = 1.75;
+    // speed blur starts above 12 m/s
     const v = Math.abs(g.p.car?.vf || 0);
     spd.uniforms.get('k').value = g.shot || g.cine ? 0 : Math.max(0, v - 12) * 0.0042;
     sp.enabled = spd.uniforms.get('k').value > 0.001;
     renderer.info.reset();
+    // shadows are redrawn every second frame to save time
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = !!o.film || nf % 2 == 0;
+    // ---- mirror image: at street level when it is wet, at river level (-3.6 m) near water
     const rv = nearRiver(cam.position);
     if (Q.refl && (U.wet.value > 0.03 || rv)) {
       env.mirror(cam, U.wet.value > 0.25 ? 0 : rv ? -3.6 : 0, [
@@ -315,6 +344,7 @@ async function boot() {
     comp.render(dt);
     nf++;
   }
+  /** Is the point close to the river, the pandal's pond or the Victoria Memorial? Only then is a dry mirror worth drawing. */
   const nearRiver = p => {
     const x = p.x,
       z = p.z;
@@ -332,6 +362,7 @@ async function boot() {
   env.set(0, cam, new THREE.Vector3());
   prog(0.97);
   await pause();
+  // ---- compile every shader now, so that nothing stutters later
   {
     const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
     renderer.setRenderTarget(rt);
@@ -350,6 +381,7 @@ async function boot() {
   if (g.saved) {
     $('#cont').hidden = false;
   }
+  // ---- title screen buttons
   for (const b of document.querySelectorAll('[data-who]'))
     b.onclick = () => {
       g.snd.start();
@@ -361,6 +393,7 @@ async function boot() {
     $('#sndbtn').textContent = 'Sound on';
     start(null, true);
   };
+  /** Leaves the title screen. w: which character was picked, c: true to continue the saved game. */
   function start(w, c) {
     $('#title').classList.add('off');
     setTimeout(() => ($('#title').hidden = true), 700);
@@ -368,6 +401,7 @@ async function boot() {
   }
   K.start = start;
   if (q.has('film') || q.has('test')) return;
+  // ---- the loop. slow: smoothed frame time in seconds, cnt: frames counted towards the next change of resolution
   let last = performance.now(),
     slow = 1 / 60,
     cnt = 0;
@@ -380,6 +414,7 @@ async function boot() {
     frame(dt);
     if (g.running && !document.hidden) {
       if (raw < 0.25) slow = slow * 0.98 + raw * 0.02;
+      // under 45 frames a second: draw fewer pixels. Over 57 for a while: try more again.
       if (++cnt > 120 && slow > 1 / 45 && dpr > 0.6) {
         dpr = Math.max(0.6, dpr * 0.86);
         renderer.setPixelRatio(dpr);

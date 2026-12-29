@@ -1,4 +1,15 @@
-// OSM json -> public/city.json : metres (x east, z south) stored as decimetre integers
+// node tools/build-data.mjs [../raw] : turns OpenStreetMap files into public/city.json, the map of the game
+//
+// Reads roads, areas, buildings and places .json, which tools/fetch-osm.sh downloads.
+// Works in metres (x east, z south of LAT0, LON0) and stores decimetre integers. src/geo.js reads the result.
+//
+// What city.json holds: o origin and scale, b edges of the map in metres, nodes and bl as differences to save space,
+// roads [class, width, name, one way, on Howrah Bridge, nodes..], bl buildings [floors, style, name, outline..],
+// land, water, green, pitch as polygons, tram, rail, elev (flyovers) as lines, places, hist outlines for src/historic.js.
+//
+// Short names: P = longitude and latitude to metres, D = metres to decimetres, J = read a raw file, t = OSM tags,
+// DW = usual width of each kind of road, CL = its class, 0 the largest, nid = OSM node id to our node number,
+// W = all water, wd or w = width, f = floors, s = building style (see F in src/textures.js), A = floor area in m2.
 import fs from 'fs';
 import pc from 'polygon-clipping';
 const R = process.argv[2] || '../raw',
@@ -7,11 +18,14 @@ export const LAT0 = 22.5646,
   LON0 = 88.351,
   MX = 111320 * Math.cos((LAT0 * Math.PI) / 180),
   MZ = 110750;
+// lat and lon to [x, z] in metres
 const P = g => [(g.lon - LON0) * MX, -(g.lat - LAT0) * MZ],
   D = v => Math.round(v * 10);
+// the part of the city that is used
 const [x0, z1] = P({ lat: 22.538, lon: 88.325 }),
   [x1, z0] = P({ lat: 22.603, lon: 88.373 });
 const inB = (p, m = 0) => p[0] > x0 - m && p[0] < x1 + m && p[1] > z0 - m && p[1] < z1 + m;
+// the same with 40 m to spare, as a polygon
 const rect = [
   [
     [x0 - 40, z0 - 40],
@@ -21,6 +35,7 @@ const rect = [
     [x0 - 40, z0 - 40],
   ],
 ];
+/** Area of a ring in m2. The sign tells which way round it is listed. */
 const area = r => {
   let a = 0;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]);
@@ -36,6 +51,7 @@ const inside = (p, r) => {
       c = !c;
   return c;
 };
+/** Joins the ways of a relation end to end into closed rings. */
 function rings(ms) {
   const open = ms.filter(m => m.geometry).map(m => m.geometry.map(P)),
     out = [];
@@ -62,6 +78,7 @@ function rings(ms) {
   }
   return out;
 }
+/** Polygons of an OSM way or relation, each as [outline, ...holes]. */
 const polys = e =>
   e.type == 'way'
     ? e.geometry?.length > 3
@@ -72,6 +89,7 @@ const polys = e =>
           i = rings(e.members.filter(m => m.role == 'inner'));
         return o.map(r => [r, ...i.filter(h => inside(h[0], r))]);
       })();
+/** Drops points of a line that are less than e metres off the straight one (Douglas-Peucker). */
 const simp = (r, e) => {
   const keep = new Uint8Array(r.length);
   keep[0] = keep[r.length - 1] = 1;
@@ -127,6 +145,7 @@ const W = pc.union(...water.map(w => [w]));
 land = pc.difference([rect], W);
 const river = W.filter(w => Math.abs(area(w[0])) > 3e5);
 console.log('water', W.length, 'river pieces', river.length, 'land', land.length);
+/** Metres from point p to the nearest side of ring r. */
 const edge = (p, r) => {
   let b = 1e9;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
@@ -176,6 +195,7 @@ const nodes = [],
   tram = [],
   rail = [],
   elev = [];
+// number of a name in the names list
 const nm = s => {
   s = s || '';
   if (!nameI.has(s)) {
@@ -184,7 +204,6 @@ const nm = s => {
   }
   return nameI.get(s);
 };
-let bridge = null;
 for (const e of J('roads')) {
   const t = e.tags,
     pts = e.geometry.map(P);
@@ -200,6 +219,7 @@ for (const e of J('roads')) {
   }
   const k = t.highway.replace('_link', '');
   if (!(k in DW) || t.tunnel == 'yes' || t.area == 'yes' || +t.layer < 0) continue;
+  // how: this is Howrah Bridge. Other bridges become flyovers, except near its two ends.
   const how = /Rabindra Setu|Howrah Bridge/i.test(
     (t.name || '') + (t['name:en'] || '') + (t['bridge:name'] || ''),
   );
@@ -220,6 +240,7 @@ for (const e of J('roads')) {
   if (+t.lanes >= 4) w = Math.max(w, +t.lanes * 3.2);
   if (+t.lanes >= 6) w = 20;
   w = Math.min(w, 22);
+  // cut the road where it leaves the map
   let run = [];
   const flush = () => {
     if (run.length > 1) {
@@ -250,12 +271,14 @@ for (const e of J('roads')) {
     console.log('BRIDGE', t.name, t.lanes, t.oneway, JSON.stringify([e.geometry[0], e.geometry.at(-1)]));
 }
 // ---- buildings
+// circles [lat, lon, metres] around landmarks that src/landmarks.js models: no ordinary buildings there
 const SKIP = [
   [22.5448, 88.3426, 75],
   [22.5628, 88.3492, 14],
   [22.5646, 88.3433, 125],
   [22.5565, 88.3312, 22],
 ].map(([a, b, r]) => [...P({ lat: a, lon: b }), r]);
+// random numbers that are the same on every run
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 // the famous ones keep their outline and are modelled by hand in src/historic.js
@@ -278,6 +301,7 @@ const HIST = {
     359469797: 'rbi',
     359065507: 'tata',
   },
+  // buildings to leave out: St Paul's Cathedral, the planetarium and the Victoria Memorial are placed by hand
   DROP = new Set([112025097, 112025100, 36165294]),
   hist = {};
 const bl = [];
@@ -305,11 +329,9 @@ for (const e of J('buildings'))
     if (SKIP.some(s => Math.hypot(c[0] - s[0], c[1] - s[1]) < s[2])) continue;
     bl.push({ r, c, a: Math.abs(a), t: e.tags || {}, id: e.id });
   }
-// grid of wall segments
+// grid of buildings by 20 m square, for near()
 const G = 20,
-  wg = new Map(),
-  bg = new Map(),
-  K = (x, z) => Math.floor(x / G) * 100003 + Math.floor(z / G);
+  bg = new Map();
 bl.forEach((b, i) => {
   let a = [1e9, 1e9, -1e9, -1e9];
   b.r.forEach(p => {
@@ -321,6 +343,7 @@ bl.forEach((b, i) => {
       (bg.get(k) || bg.set(k, []).get(k)).push(i);
     }
 });
+/** Metres from point p to the segment a, b. */
 const segD = (p, a, b) => {
   const dx = b[0] - a[0],
     dz = b[1] - a[1],
@@ -329,6 +352,7 @@ const segD = (p, a, b) => {
   t = Math.max(0, Math.min(1, t));
   return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t);
 };
+/** Numbers of the buildings in the squares around p. */
 const near = p => {
   const s = new Set();
   for (let x = -1; x < 2; x++)
@@ -336,6 +360,7 @@ const near = p => {
       (bg.get((Math.floor(p[0] / G) + x) * 100003 + Math.floor(p[1] / G) + z) || []).forEach(i => s.add(i));
   return s;
 };
+/** Points along road rd, at most st metres apart. */
 const samp = function* (rd, st) {
   for (let i = 1; i < rd.i.length; i++) {
     const a = nodes[rd.i[i - 1]],
@@ -345,6 +370,7 @@ const samp = function* (rd, st) {
   }
   yield nodes[rd.i.at(-1)];
 };
+// ---- buildings that stand in a road are dropped
 for (const r of roads)
   if (r.c <= 4)
     for (const p of samp(r, 3))
@@ -354,6 +380,7 @@ for (const r of roads)
           (inside(p, bl[i].r) || (r.c <= 2 && r.w >= 5.8 && edge(p, bl[i].r) < Math.min(2.6, r.w * 0.36)))
         )
           bl[i].dead = 1;
+// ---- roads narrower than the gap between the buildings beside them. The narrowest eighth of the points decides.
 let shr = 0;
 for (const r of roads) {
   const ds = [];
@@ -373,21 +400,23 @@ for (const r of roads) {
     r.w = Math.max(3.2, m);
   }
 }
+// ---- height and style of each building
 const Z = (la, lo) => P({ lat: la, lon: lo });
 const near2 = (c, p, r) => Math.hypot(c[0] - p[0], c[1] - p[1]) < r;
-const park = Z(22.5525, 88.352),
-  north = Z(22.59, 88.362)[1];
+const park = Z(22.5525, 88.352);
 const out = [];
 for (const b of bl) {
   if (b.dead) continue;
   const t = b.t,
     A = b.a;
   let f;
+  // cen: around Park Street, dal: around Dalhousie Square
   const cen = near2(b.c, park, 900),
     dal = near2(b.c, Z(22.5715, 88.349), 650);
   if (+t['building:levels']) f = Math.min(70, +t['building:levels']);
   else if (parseFloat(t.height)) f = Math.round(parseFloat(t.height) / 3.4);
   else {
+    // no height on the map: guess from the size and the area
     const u = rnd();
     f =
       A < 35
@@ -423,6 +452,7 @@ for (const b of bl) {
     ...b.r.flatMap(p => [D(p[0]), D(p[1])]),
   ]);
 }
+// polygon to flat decimetre lists, without the repeated last point
 const flatR = q => q.map(r => r.slice(0, -1).flatMap(p => [D(p[0]), D(p[1])]));
 const pl = [];
 for (const e of J('places')) {
@@ -439,6 +469,7 @@ for (const e of J('places')) {
   const p = P(g);
   if (inB(p)) pl.push([D(p[0]), D(p[1]), k, t['name:en'] || t.name]);
 }
+// first point as it is, then only differences
 const dlt = a => {
   const o = [a[0], a[1]];
   for (let i = 2; i < a.length; i++) o.push(a[i] - a[i - 2]);
@@ -461,6 +492,7 @@ const city = {
   places: pl,
 };
 city.hist = Object.fromEntries(Object.entries(hist).map(([k, r]) => [k, r.flatMap(p => [D(p[0]), D(p[1])])]));
+// ---- report: roads through the famous buildings, totals, and what lies near some known places
 for (const [k, r] of Object.entries(hist)) {
   let n = 0;
   for (const R of roads) if (R.c <= 4) for (const p of samp(R, 3)) if (inside(p, r)) n++;

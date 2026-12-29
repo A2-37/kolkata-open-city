@@ -1,10 +1,22 @@
-// People: three bodies, dressed per instance, walked by the vertex shader.
+// People: three bodies, dressed per person, walked by the vertex shader.
+// This keeps a crowd cheap: each body is one mesh, drawn many times with instancing, and
+// the graphics card moves the arms and legs.
+// Main exports: People (draws everybody) and Crowd (walkers on the footpaths).
+//
+// A person p has: x, y, z in metres; r heading in radians (0 is south); s size (1 is normal);
+//   k body: 0 man in shirt and trousers, 1 man in kurta and dhoti, 2 woman in a sari
+//   top, bot, skin colours; ph point in the stride; amp length of the stride, 0 stands still
+//   mode 0 normal, 1 waving an arm, 2 sitting; seed so that people do not move alike; vis drawn or not
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U } from './env.js';
-import { M, nearRoad, hash, onBridge } from './geo.js';
+import { M, nearRoad } from './geo.js';
 import { walkW } from './city.js';
-// zones: 0 skin 1 top 2 bottom 3 hair 4 white 5 dark 6 accent.  bones: 0 body 1/2 legs 3/4 arms 5 head
+// Each corner of a body carries two numbers (attribute zb).
+//   zone, which picks the colour: 0 skin, 1 top, 2 bottom, 3 hair, 4 white, 5 dark, 6 red, 7 darker skin
+//   bone, which picks the movement: 0 body, 1 and 2 legs, 3 and 4 arms, 5 head, 6 sari skirt
+//   1 and 3 are on the person's right (x below 0), 2 and 4 on the left
+/** Writes zone z and bone b on every corner of the shape g. Returns the shape, ready to merge. */
 const tag = (g, z, b) => {
   g = g.index ? g.toNonIndexed() : g;
   g.deleteAttribute('uv');
@@ -17,7 +29,12 @@ const tag = (g, z, b) => {
   g.setAttribute('zb', new THREE.BufferAttribute(a, 2));
   return g;
 };
+// low quality: true while the simple figures for far away are being made
 let LQ = false;
+/**
+ * A tube through a list of ovals, bottom to top. N is the number of sides.
+ * Each oval is [height, half width, half depth, z of its centre, x of its centre], in metres.
+ */
 const ring = (st, N = 16) => {
   if (LQ) {
     N = N > 12 ? 8 : 5;
@@ -45,19 +62,24 @@ const ring = (st, N = 16) => {
   g.computeVertexNormals();
   return g;
 };
+/** A ball of radius r at x, y, z, stretched by sx, sy, sz. Tiny ones are left out of the far figures. */
 const sph = (r, x, y, z, sx = 1, sy = 1, sz = 1, n = 12) =>
   LQ && r < 0.03
     ? null
     : LQ
       ? new THREE.SphereGeometry(r, 6, 4).scale(sx, sy, sz).translate(x, y, z)
       : new THREE.SphereGeometry(r, n, (n * 0.75) | 0).scale(sx, sy, sz).translate(x, y, z);
-/** far=true gives a plain figure for people down the street */
+/**
+ * Builds one body, 1.75 m tall with its feet at 0 and facing +z. kind is 0, 1 or 2, as in p.k.
+ * far=true gives a plain figure for people down the street.
+ */
 function body(kind, far) {
   LQ = !!far;
   const o = [],
+    // W: a woman. A(shape, zone, bone) adds a part
     W = kind == 2,
     A = (g, z, b) => g && o.push(tag(g, z, b));
-  // head: skull, jaw, nose, ears, eyes, brows, hair
+  // ---- head: skull, nose, chin, ears, eyes, brows, lips, hair
   A(
     ring(
       [
@@ -95,9 +117,10 @@ function body(kind, far) {
     A(sph(0.008, 0, 1.665, 0.104), 6, 5);
   } else {
     A(sph(0.095, 0, 1.672, -0.022, 1.0, 0.94, 1.1, 16), 3, 5);
+    // a moustache
     if (kind == 0) A(sph(0.026, 0, 1.566, 0.1, 1.35, 0.3, 0.5), 3, 5);
   }
-  // torso
+  // ---- top: long kurta, blouse or shirt
   if (kind == 1)
     A(
       ring(
@@ -150,10 +173,12 @@ function body(kind, far) {
       1,
       0,
     );
+  // ---- legs and arms, one side at a time. b and a are the bones, x and X how far out they sit
   for (const s of [-1, 1]) {
     const b = s < 0 ? 1 : 2,
       a = s < 0 ? 3 : 4,
       x = s * 0.09;
+    // feet, then trousers or dhoti, then shoes
     if (W) {
       A(
         ring(
@@ -215,6 +240,7 @@ function body(kind, far) {
         b,
       );
     }
+    // sleeve, lower arm, hand, and bangles
     const X = s * 0.215;
     A(
       ring(
@@ -244,6 +270,7 @@ function body(kind, far) {
     A(sph(0.042, X, 0.78, 0.01, 0.62, 1.25, 0.95), 0, a);
     if (W) A(new THREE.TorusGeometry(0.034, 0.008, 5, 12).rotateX(1.571).translate(X, 0.86, 0), 6, a);
   }
+  // ---- sari: skirt, red border, then the loose end
   if (W) {
     A(
       ring(
@@ -299,6 +326,8 @@ function body(kind, far) {
   }
   return mergeGeometries(o);
 }
+// Shader code that moves the bones. pose() bends the knee and elbow first, then swings the whole limb.
+// aP is (ph, amp, mode, seed). cT, cB and cS are the colours of top, bottom and skin.
 const VS = `
   attribute vec2 zb;
   attribute vec4 aP;
@@ -395,6 +424,7 @@ const VS = `
     if(b!=1.&&b!=2.)p.y+=.004*sin(time*1.8+aP.w);
   }
 `;
+/** Puts the movement, and the colours, into a three.js material m. depth: this one draws the shadow. */
 const hook = (m, depth) => {
   m.onBeforeCompile = s => {
     s.uniforms.time = U.time;
@@ -433,6 +463,7 @@ const hook = (m, depth) => {
   m.customProgramCacheKey = () => 'ppl' + depth;
   return m;
 };
+/** Colours that random people are dressed from. */
 export const SKIN = ['#b0764e', '#c08a60', '#94603f', '#cf9c72', '#a26a46'],
   TOP = [
     '#e8e4d8',
@@ -449,14 +480,18 @@ export const SKIN = ['#b0764e', '#c08a60', '#94603f', '#cf9c72', '#a26a46'],
   BOT = ['#2c2f3a', '#4a4238', '#6d6555', '#1e2532', '#8a8478'],
   SAREE = ['#c3203a', '#e0922f', '#1f7a6d', '#7c2a7d', '#f2ede0', '#2456a4', '#d8437a', '#6d8f2c'];
 const C = h => new THREE.Color(h);
+/** Everybody you can see. add() a person, change their numbers, and draw() shows them. */
 export class People {
+  /** max is the most people of one body that can be drawn at once. */
   constructor(scene, max) {
     this.max = max;
+    // meshes 0 to 2 are the full bodies, 3 to 5 the same ones for far away
     this.m = [0, 1, 2, 3, 4, 5].map(k => {
       const g = body(k % 3, k > 2),
         I = new THREE.InstancedBufferGeometry();
       I.index = g.index;
       for (const a in g.attributes) I.setAttribute(a, g.attributes[a]);
+      // at(name, size): one value per person that the shader can read
       const at = (n, s) => {
         const b = new THREE.InstancedBufferAttribute(new Float32Array(max * s), s);
         b.setUsage(THREE.DynamicDrawUsage);
@@ -483,6 +518,10 @@ export class People {
     this.list = [];
     this.o = new THREE.Object3D();
   }
+  /**
+   * Adds a person. Pass what differs from the usual, and at least top and bot. Returns the person;
+   * change its numbers and it moves.
+   */
   add(p) {
     p = {
       x: 0,
@@ -504,6 +543,7 @@ export class People {
     this.list.push(p);
     return p;
   }
+  /** Adds a person in random clothes. k picks the body; left out, it is random too. */
   rand(k = Math.random() < 0.42 ? 2 : Math.random() < 0.25 ? 1 : 0) {
     const q = a => a[(Math.random() * a.length) | 0];
     return this.add({
@@ -513,14 +553,17 @@ export class People {
       s: 0.93 + Math.random() * 0.12 - (k == 2 ? 0.05 : 0),
     });
   }
+  /** Takes a person away. */
   remove(p) {
     const i = this.list.indexOf(p);
     if (i >= 0) this.list.splice(i, 1);
   }
+  /** Sends everybody to the graphics card, once per frame. Skips people who are too far or behind cam. */
   draw(cam) {
     const n = [0, 0, 0, 0, 0, 0],
       o = this.o,
       e = cam?.matrixWorld.elements,
+      // nr: beyond this many metres the simple body will do. It shrinks when the lens is wide
       k0 = cam ? Math.tan(cam.fov * 0.00873) : 1,
       nr = (cam?.film ? 46 : 24) / Math.max(0.35, k0 * 1.8);
     for (const p of this.list) {
@@ -530,6 +573,7 @@ export class People {
         const dx = p.x - e[12],
           dz = p.z - e[14],
           d = Math.hypot(dx, dz),
+          // f: metres in front of the camera
           f = -dx * e[8] - dz * e[10];
         if (d > 230 || (d > 14 && f < d * 0.05)) continue;
         if (d > nr) K += 3;
@@ -555,13 +599,20 @@ export class People {
     });
   }
 }
-/** pedestrians: each one follows a street's footpath */
+/**
+ * Pedestrians: each one follows a street's footpath.
+ * On top of the usual numbers a walker has: e the street segment, t metres along it, dir 1 or -1,
+ * side 1 or -1 of the road, sp speed in m/s, off 0..1 how far from the kerb, idle standing still,
+ * fx, fz a push away from a car.
+ */
 export class Crowd {
+  /** ppl is the People that draws them. n is how many walkers to keep around you. */
   constructor(ppl, n) {
     this.p = ppl;
     this.w = [];
     this.n = n;
   }
+  /** Adds one walker near a street, r0 to r1 metres from x, z. Gives up after 12 tries. */
   spawn(x, z, r0, r1) {
     for (let t = 0; t < 12; t++) {
       const a = Math.random() * 6.283,
@@ -585,6 +636,7 @@ export class Crowd {
       return;
     }
   }
+  /** Moves a walker to its spot on the footpath. dt 0 puts it there at once, otherwise it glides. */
   place(p, dt = 0) {
     const N = M.nodes,
       e = p.e,
@@ -594,6 +646,7 @@ export class Crowd {
       bz = N[e.b * 2 + 1],
       dx = (bx - ax) / e.l,
       dz = (bz - az) / e.l;
+    // o: metres from the middle of the road. Lanes have no footpath, so people walk inside the edge
     const o = e.r.b
       ? 9.9 + p.off * 1.2
       : e.r.c >= 4
@@ -614,6 +667,10 @@ export class Crowd {
     d = Math.atan2(Math.sin(d), Math.cos(d));
     p.r += dt ? d * Math.min(1, dt * 6) : d;
   }
+  /**
+   * Moves everybody by dt seconds. x, z is where you are: walkers far from it are replaced.
+   * cars is a list of { x, z, v speed in m/s, rad size in metres } to jump away from.
+   */
   update(dt, x, z, cars) {
     const far = 130;
     for (let i = this.w.length - 1; i >= 0; i--) {
@@ -638,6 +695,7 @@ export class Crowd {
       }
       if (!p.idle) {
         p.t += v * dt * p.dir;
+        // at the corner: pick another street, or turn round
         if (p.t < 0 || p.t > p.e.l) {
           const n = p.t < 0 ? p.e.a : p.e.b,
             o = M.adj[n].filter(E => E.r.c <= 4),
@@ -661,6 +719,7 @@ export class Crowd {
       p.ph += v * dt * 4.4;
       p.amp += ((v ? Math.min(1.35, 0.55 + v * 0.25) : 0) - p.amp) * Math.min(1, dt * 6);
     }
+    // at most three new walkers per frame. Close by at first, then out of sight
     let b = 3;
     while (this.w.length < this.n && b--) this.spawn(x, z, this.w.length < this.n * 0.6 ? 8 : 60, far);
   }

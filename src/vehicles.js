@@ -1,15 +1,34 @@
 // Vehicles: lofted shells with hand-drawn side, front and back artwork projected on.
+//
+// Exports: def(kind) gives the numbers and parts of a kind, makeVehicle() builds one to put in the scene,
+// lod() swaps it for a simpler one far away, spin() turns the wheels, vehLights() runs the lamps,
+// headM, tailM, signM are the lamp materials. durga is passed on from landmarks.js.
+//
+// Every vehicle points along +x, with y up. Its origin is on the ground in the middle.
+//
+// Fields of a kind: parts [[geometry, material]..] with the painted body first, wheels [front axle x,
+// rear axle x, wheel radius, metres from the middle to each side, tyre width], L, W, H size in metres,
+// max top speed in m/s, acc acceleration in m/s2, grip how fast it stops sliding sideways,
+// steer largest steering angle in radians, tint body colours to choose from, trike one front wheel.
+// Artwork: g, f, q = drawing contexts, s = side art, e = end art, px() = metres to pixels.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { cv, tex, R } from './textures.js';
+import { cv, tex } from './textures.js';
 import { U } from './env.js';
 import { patch } from './city.js';
 import { durga } from './landmarks.js';
+// v is -1..1 round a circle; n = 2 keeps the circle, larger n makes it squarer
 const sg = (v, n) => Math.sign(v) * Math.pow(Math.abs(v), 2 / n);
-/** loft along x. stations [x, y0, y1, halfWidth, squareness, topPinch] */
+/**
+ * Skins a row of cross sections into a closed shell along x.
+ * @param {number[][]} st stations [x, y0, y1, halfWidth, squareness, topPinch], back to front.
+ * topPinch below 1 makes the top narrower than the middle.
+ * @param {number} N points round each section
+ */
 export function loft(st, N = 28) {
   const P = [],
     I = [];
+  // the first and last station are repeated as a single point, which closes the ends
   const all = [st[0], ...st, st.at(-1)];
   all.forEach((s, k) => {
     const c = k == 0 || k == all.length - 1,
@@ -37,7 +56,11 @@ export function loft(st, N = 28) {
   g.computeVertexNormals();
   return g;
 }
-/** art canvases: side is length x height, ends are width x height. alpha 0 = glass */
+/**
+ * Body material. Art canvases: side is length x height, ends are width x height. Alpha 0 = glass.
+ * o.side.a, o.side.b: the two sides. o.ends: front in the left half, back in the right half.
+ * o.L, o.H, o.W: size in metres that the art covers. o.top: roof colour. o.inner: cabin light at night.
+ */
 function artMat(o) {
   const m = new THREE.MeshPhysicalMaterial({
     roughness: 0.32,
@@ -110,10 +133,12 @@ function artMat(o) {
     'art' + (o.inner || 0),
   );
 }
+/** One wheel: tyre, rim and hub caps in a single geometry. r: radius, w: tyre width, metres. */
 const wheel = (r, w, hub = '#c9c9c4') => {
   const a = new THREE.TorusGeometry(r * 0.78, r * 0.24, 8, 20).scale(1, 1, w / (r * 0.48)),
     b = new THREE.CylinderGeometry(r * 0.62, r * 0.62, w * 0.7, 20).rotateX(1.571),
     c = new THREE.SphereGeometry(r * 0.3, 8, 5).scale(1, 1, 0.5);
+  // paints a whole geometry in one colour
   const col = (g, h) => {
     g = g.index ? g.toNonIndexed() : g;
     g.deleteAttribute('uv');
@@ -136,6 +161,7 @@ const wm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55,
   chrome = new THREE.MeshStandardMaterial({ color: 0xd8dadb, metalness: 1, roughness: 0.16 }),
   blk = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.7 }),
   wood = new THREE.MeshStandardMaterial({ color: 0x6e4526, roughness: 0.75 });
+/** Lamp materials shared by all vehicles: headlamps, tail lamps and roof signs. */
 export const headM = new THREE.MeshStandardMaterial({
     color: 0xfff8e4,
     emissive: 0xfff0cc,
@@ -149,7 +175,10 @@ export const headM = new THREE.MeshStandardMaterial({
     roughness: 0.3,
   }),
   signM = new THREE.MeshStandardMaterial({ color: 0xffe9a0, emissive: 0xffb52e, emissiveIntensity: 0 });
-/** side art is drawn twice; on the far side only the lettering is mirrored, so it reads properly from both */
+/**
+ * Side art is drawn twice; on the far side only the lettering is mirrored, so it reads properly from both.
+ * Returns [{ a, b } canvases, context]. Whatever is drawn on that context goes to both canvases.
+ */
 const dual = (w, h) => {
   const [a, g] = cv(w, h),
     [b, k] = cv(w, h);
@@ -180,8 +209,11 @@ const dual = (w, h) => {
   );
   return [{ a, b }, p];
 };
+// kinds built so far
 const T = {};
+/** Metres to pixels on a W by H canvas that covers L by HH metres. x(v) and y(v) are places, k and h pixels per metre. */
 const px = (g, W, H, L, HH) => ({ x: v => (v / L + 0.5) * W, y: v => H - (v / HH) * H, k: W / L, h: H / HH });
+/** Cuts a hole in the art, which becomes glass. f must trace the outline. */
 const hole = (g, f) => {
   g.save();
   g.globalCompositeOperation = 'destination-out';
@@ -189,10 +221,18 @@ const hole = (g, f) => {
   g.fill();
   g.restore();
 };
+/** Traces a rounded rectangle. */
 const rr = (g, x, y, w, h, r) => {
   g.beginPath();
   g.roundRect(x, y, w, h, r);
 };
+/**
+ * Paints side and end art for a car. Lengths are metres, x forward from the middle and y up.
+ * L, H, W: length, height and half width. c: paint. band, by: stripe colour and height.
+ * win: window outlines [[x, y]..]. doors, han, ax: x of door gaps, handles and axles. txt, tc: lettering and colour.
+ * gw: windscreen width factor. wt, wb: its top and bottom. gt: top of the grille. plate, num: number plate.
+ * Returns the options for artMat().
+ */
 function carArt(o) {
   const W = 1024,
     H = 380,
@@ -241,6 +281,7 @@ function carArt(o) {
     g.font = '700 25px "Baloo Da 2"';
     g.fillText(o.txt, q.x(-0.02), q.y(0.62));
   }
+  // ---- ends: b is 0 for the front, 1 for the back
   const [e, f] = cv(1024, H);
   f.fillStyle = o.c;
   f.fillRect(0, 0, 1024, H);
@@ -272,7 +313,12 @@ function carArt(o) {
   }
   return { side: s, ends: e, L: o.L, H: o.H, W: o.W * 2, top: o.top || o.c };
 }
+/** Moves a geometry and returns it. */
 const at = (g, x, y, z) => g.translate(x, y, z);
+/**
+ * Head and tail lamps on both sides, as parts. fx, fy, fz: place of a headlamp. bx, by, bz: the same for
+ * the tail, measured backwards. r: headlamp radius. th: tail lamp height.
+ */
 function lights(o) {
   const h = [],
     t = [];
@@ -285,11 +331,12 @@ function lights(o) {
     [mergeGeometries(t), tailM],
   ];
 }
+/** One function per kind of vehicle. Each runs once, when that kind is first needed. */
 const DEF = {
+  // ---- yellow taxi
   taxi() {
     const L = 4.32,
-      H = 1.66,
-      W = 0.86;
+      H = 1.66;
     const body = loft(
         [
           [-2.14, 0.38, 0.74, 0.6, 3],
@@ -317,6 +364,7 @@ const DEF = {
         ],
         32,
       );
+    // mudguards
     const fend = [];
     for (const s of [-1, 1]) {
       fend.push(
@@ -365,6 +413,7 @@ const DEF = {
         wb: 1.1,
       }),
     });
+    // chrome: bumpers, lamp rings, mirrors
     const ch = [];
     for (const s of [-1, 1]) {
       ch.push(
@@ -374,6 +423,7 @@ const DEF = {
       );
       for (const u of [-0.4, 0.4]) ch.push(at(new THREE.BoxGeometry(0.07, 0.17, 0.05), s * 2.2, 0.44, u));
     }
+    // roof sign
     const sb = new THREE.BoxGeometry(0.2, 0.16, 0.52).translate(-0.1, 1.72, 0);
     return {
       parts: [
@@ -393,10 +443,10 @@ const DEF = {
       mass: 1.1,
     };
   },
+  // ---- small hatchback, in several colours
   car() {
     const L = 3.7,
-      H = 1.52,
-      W = 0.8;
+      H = 1.52;
     const g = mergeGeometries([
       loft(
         [
@@ -467,10 +517,12 @@ const DEF = {
       mass: 1,
     };
   },
+  // ---- the blue car of the race
   rival() {
     const d = DEF.car();
     return { ...d, tint: ['#1467d8'], max: 35.5 };
   },
+  // ---- auto rickshaw
   auto() {
     const L = 2.7,
       H = 1.75,
@@ -554,6 +606,7 @@ const DEF = {
       mass: 0.6,
     };
   },
+  // ---- city bus
   bus() {
     const L = 9,
       H = 3.05,
@@ -570,6 +623,7 @@ const DEF = {
     );
     const [s, q] = dual(2048, 700),
       m = px(q, 2048, 700, L, H);
+    // stripe of colour c between heights a and b
     const st = (c, a, b) => {
       q.fillStyle = c;
       q.fillRect(0, m.y(b), 2048, (b - a) * m.h);
@@ -650,6 +704,7 @@ const DEF = {
       mass: 5,
     };
   },
+  // ---- one tram car. A tram is two of these, see traffic.js
   tram() {
     const mk = () => {
       const L = 8.6,
@@ -729,6 +784,7 @@ const DEF = {
       mass: 30,
     };
   },
+  // ---- open truck
   truck() {
     const L = 5.6,
       H = 2.3,
@@ -790,6 +846,7 @@ const DEF = {
       mass: 3,
     };
   },
+  // ---- hand pulled rickshaw
   rick() {
     const w = [];
     const K = g => w.push(g.index ? g.toNonIndexed() : g);
@@ -822,9 +879,18 @@ const DEF = {
     };
   },
 };
+/** Numbers and parts of a kind, such as 'taxi'. Built on first use, then kept. */
 export const def = k => T[k] || (T[k] = DEF[k]());
+// wheel geometries by size
 const wg = {};
+// lamps cast no shadow
 const shadowOff = new Set([headM, tailM, signM]);
+/**
+ * Builds one vehicle.
+ * @param {string} kind a key of DEF
+ * @param {number} i picks the body colour, where the kind has several
+ * @returns {THREE.Group} with d (its definition), kind, body (the part that leans and dips) and w (wheels, if any)
+ */
 export function makeVehicle(kind, i = 0) {
   const d = def(kind),
     G = new THREE.Group();
@@ -834,6 +900,7 @@ export function makeVehicle(kind, i = 0) {
   G.add(b);
   d.parts.forEach(([g, m], k) => {
     let mat = m;
+    // one body material per colour, shared by all vehicles that have it
     if (k == 0 && d.tint) {
       const key = 'tm' + (i % d.tint.length);
       d[key] =
@@ -856,7 +923,8 @@ export function makeVehicle(kind, i = 0) {
     wg[key] = wg[key] || wheel(rad, w, kind == 'bus' ? '#c23a2a' : '#d2d2cc');
     G.w = [];
     const pos = d.trike
-      ? [
+      ? // p steers, p.m inside it rolls
+        [
           [f, 0],
           [r, -tr],
           [r, tr],
@@ -880,6 +948,7 @@ export function makeVehicle(kind, i = 0) {
       G.w.push(p);
     }
   }
+  // trolley pole up to the wire
   if (d.pole) {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 3.6, 6).rotateZ(-0.95), blk);
     m.position.set(-1.4, 4.05, 0);
@@ -887,11 +956,12 @@ export function makeVehicle(kind, i = 0) {
   }
   return G;
 }
-/** beyond a few car lengths, everything but the painted body becomes one simple mesh */
+/** Beyond a few car lengths, everything but the painted body becomes one simple mesh. This makes it, once per kind. */
 const farGeo = (kind, d) =>
   d.farG ||
   (d.farG = (() => {
     const o = [],
+      // add a geometry in a single colour
       put = (g, c) => {
         g = g.index ? g.toNonIndexed() : g.clone();
         for (const k of Object.keys(g.attributes)) if (k != 'position' && k != 'normal') g.deleteAttribute(k);
@@ -929,7 +999,14 @@ const farGeo = (kind, d) =>
     }
     return o.length ? mergeGeometries(o) : null;
   })());
+/**
+ * Picks the level of detail. Call every frame.
+ * @param {THREE.Group} v from makeVehicle
+ * @param {number} dist metres to the camera
+ * @param {boolean} night keep the lamps visible far away
+ */
 export function lod(v, dist, night) {
+  // two limits, so that it does not flicker back and forth at one distance
   const far = dist > (v.isFar ? 36 : 42),
     key = far ? (night ? 2 : 1) : 0;
   if (v.lodk === key) return;
@@ -950,12 +1027,14 @@ export function lod(v, dist, night) {
   });
   for (const p of v.w) p.visible = !far;
 }
+/** Copy of an art material that keeps its shader changes; clone() alone would lose them. */
 function artClone(m) {
   const c = m.clone();
   c.onBeforeCompile = m.onBeforeCompile;
   c.customProgramCacheKey = m.customProgramCacheKey;
   return c;
 }
+/** Rolls the wheels by dist metres and turns the front ones to steer radians. */
 export function spin(v, dist, steer = 0) {
   if (v.w)
     for (const p of v.w) {
@@ -963,6 +1042,7 @@ export function spin(v, dist, steer = 0) {
       if (p.front) p.rotation.y = steer;
     }
 }
+/** Lamps get brighter at night, and the head and tail lamps in rain too. Call every frame. */
 export function vehLights() {
   const n = U.night.value,
     w = Math.max(n, U.rain.value * 0.6);

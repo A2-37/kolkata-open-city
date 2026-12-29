@@ -1,5 +1,11 @@
 // node tools/film.mjs outDir shots [test] : films scripted shots frame by frame from the dev server
+//
 // shots is a list like 0,1,2. With "test" it keeps three stills per shot. tools/score.mjs shares BAR and SHOTS.
+//
+// Helpers for the shots, put on window: sim(s, f) plays s seconds, or until f() is true. go() starts the game.
+// steer(x, z, v) lets the car drive itself. clearAhead(d) removes traffic for d metres.
+// look(p, l, f) sets the camera: from p, to l, with f as field of view. step(t, u) moves a shot on:
+// t is seconds, u runs from 0 to 1. cap(t, d) fades the caption.
 import fs from 'fs';
 import { launch, serve, openGame } from './browser.mjs';
 import { BAR, SHOTS } from './shots.mjs';
@@ -73,8 +79,7 @@ for (const i of list.split(',').map(Number)) {
     `window.step=(t,u)=>{const g=K.g,E=k=>k*k*(3-2*k),mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k);${S.step || ''}};window.cap=(t,d)=>{const e=document.querySelector('#tt div'),a=Math.min(1,Math.max(0,(t-${S.in ?? 0.25})/.45)),z=${i == SHOTS.length - 1 ? 1 : 'Math.min(1,Math.max(0,(d-.25-t)/.35))'};e.style.opacity=Math.min(a,z)};document.querySelector('#tt div').innerHTML=${JSON.stringify(S.cap || '')};document.body.classList.toggle('nohud',${!S.hud});document.body.classList.toggle('hudcap',${!!S.hud})`,
   );
   const keep = new Set([0.12, 0.5, 0.9].map(k => Math.round(n * k)));
-  const t0 = Date.now(),
-    q = [];
+  const t0 = Date.now();
   for (let f = 0; f < n; f++) {
     await p.evaluate(
       (t, u, d) => {

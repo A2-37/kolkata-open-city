@@ -1,4 +1,10 @@
-// two builds, same spots, alternating, median frame time. node tools/ab.mjs low|high urlA urlB
+// node tools/ab.mjs low|high urlA urlB [gpu] : compares the speed of two builds of the game
+//
+// Same spots, taking turns, median frame time. Both addresses must already be served.
+// Any fourth word uses the fast graphics chip of a laptop that has two.
+//
+// In the page: go(x, z, hour, rain) puts the taxi on a street, T(n) returns n frame times in milliseconds.
+// Reading one pixel back makes the browser wait until the graphics chip is done.
 import { launch } from './browser.mjs';
 const [, , q = 'low', A = 'http://localhost:4199/', B = 'http://localhost:5178/', gpu] = process.argv;
 const b = await launch({ integrated: !gpu, args: ['--window-size=1280,720'] });
@@ -57,7 +63,7 @@ for (const [n, ...s] of [
   ['north, night rain', 900, -1500, 21, 1],
 ]) {
   const R = [[], []];
-  for (const [i, p] of [a, c].entries()) {
+  for (const p of [a, c]) {
     await p.bringToFront();
     await p.evaluate(s => go(...s), s);
   }

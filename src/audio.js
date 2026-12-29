@@ -1,9 +1,21 @@
-// Sound, all synthesised: engine, horn, rain, tram bell, and a dhak that knows it is Puja.
+// Sound, all made in code with the Web Audio API: engine, horn, rain, tram bell, and a dhak that knows
+// it is Puja. No sound files.
+// Main export: Sound. The game calls start once, frame on every frame, and the small effects when needed.
+// Short names:
+//   c    the AudioContext          m    main volume, everything goes through it
+//   nb   two seconds of noise      rv   echo
+//   mus  volume of the drums       eng  the engine { g volume, F filter, o oscillators }
+//   rain, city, skid, wind  noises that never stop { g volume, F filter }
+//   nextB, beat  when the next drum pulse is due, and its number
+// In the small effects: t is the start time in AudioContext seconds, f a pitch in Hz, d a length in
+// seconds, v a volume, and out the node to play into.
+/** Every sound in the game. */
 export class Sound {
   constructor() {
     this.on = false;
     this.mv = 0.8;
   }
+  /** Turns the sound on. Browsers only allow this after a click or a key press. */
   start() {
     if (this.c) {
       this.c.resume();
@@ -16,14 +28,17 @@ export class Sound {
     this.nextB = c.currentTime + 0.2;
     this.beat = 0;
   }
+  /** Makes everything that plays all the time. c is the AudioContext, dest the node to play into. */
   build(c, dest) {
     this.c = c;
     const m = (this.m = c.createGain());
     m.gain.value = 0.75;
+    // ---- main volume, with a compressor so that loud moments do not crackle
     const k = c.createDynamicsCompressor();
     k.threshold.value = -15;
     k.ratio.value = 5;
     m.connect(k).connect(dest);
+    // ---- noise: white, mixed with a softer rumble
     const len = c.sampleRate * 2,
       b = (this.nb = c.createBuffer(1, len, c.sampleRate)),
       d = b.getChannelData(0);
@@ -33,6 +48,7 @@ export class Sound {
       l = l * 0.97 + w * 0.03;
       d[i] = w * 0.35 + l * 2.2;
     }
+    // ---- echo: noise that fades out over 1.8 seconds
     const imp = c.createBuffer(2, c.sampleRate * 1.8, c.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
       const q = imp.getChannelData(ch);
@@ -43,6 +59,7 @@ export class Sound {
     const rg = c.createGain();
     rg.gain.value = 0.26;
     this.rv.connect(rg).connect(m);
+    // ---- endless noises. nz(filter type, frequency in Hz, sharpness) returns one, silent
     const nz = (type, f, q) => {
       const s = c.createBufferSource();
       s.buffer = b;
@@ -62,6 +79,7 @@ export class Sound {
     this.city.g.gain.value = 0.05;
     this.skid = nz('bandpass', 1050, 2.5);
     this.wind = nz('lowpass', 500, 0.3);
+    // ---- engine: four tones. r multiplies the engine pitch, t the wave shape, v the volume
     const e = (this.eng = { g: c.createGain(), F: c.createBiquadFilter(), o: [] });
     e.F.type = 'lowpass';
     e.F.frequency.value = 400;
@@ -81,18 +99,26 @@ export class Sound {
       e.o.push([o, r]);
     }
     e.F.connect(e.g).connect(m);
+    // ---- the drums get their own volume, and some echo
     this.mus = c.createGain();
     this.mus.gain.value = 0.5;
     this.mus.connect(m);
     this.mus.connect(this.rv);
   }
+  /**
+   * Called on every frame to follow the game.
+   * o: { car driving or not, v speed in m/s, thr throttle, big a long vehicle, skid 0..1, rain 0..1,
+   * puja 0..1, how close the pandal is }
+   */
   frame(o) {
     if (!this.on) return;
     const c = this.c,
       t = c.currentTime,
+      // s moves a setting smoothly, so there are no clicks
       s = (p, v, k = 0.08) => p.setTargetAtTime(v, t, k);
     const v = Math.abs(o.v || 0);
     if (o.car) {
+      // g: engine revs. It drops at 7, 15 and 24 m/s, like a gear change
       const g =
         v < 7
           ? v / 7
@@ -112,11 +138,13 @@ export class Sound {
     s(this.city.g.gain, 0.05 + 0.02 * (1 - o.rain));
     const near = o.puja;
     this.mus.gain.setTargetAtTime(0.14 + near * 0.62, t, 0.5);
+    // ---- line up the drum pulses a little before they are due
     while (this.nextB < t + 0.15) {
       this.dhak(this.nextB, this.beat++);
       this.nextB += 0.1429;
     }
   }
+  /** A drum hit: a tone that falls from f0 to f1 Hz. */
   hit(t, f0, f1, d, v, out = this.mus) {
     const c = this.c,
       o = c.createOscillator(),
@@ -129,6 +157,7 @@ export class Sound {
     o.start(t);
     o.stop(t + d + 0.02);
   }
+  /** A short burst of noise around f Hz. q: how narrow the sound is. */
   tick(t, f, q, d, v, out = this.mus) {
     const c = this.c,
       s = c.createBufferSource();
@@ -144,6 +173,7 @@ export class Sound {
     s.start(t, Math.random());
     s.stop(t + d + 0.02);
   }
+  /** A bell: one tone and three higher ones that fade sooner. */
   bell(t, f, d, v, out = this.mus) {
     for (const [r, a] of [
       [1, 1],
@@ -162,19 +192,21 @@ export class Sound {
       o.stop(t + d);
     }
   }
-  /** 12-pulse dhak pattern with the stick roll and kanshi */
+  /** One pulse of the dhak rhythm at time t. i counts pulses: twelve make a bar, eight bars a round. */
   dhak(t, i) {
     const p = i % 12,
       bar = Math.floor(i / 12) % 8,
+      // D: how hard the deep side is hit on each pulse, S: the same for the stick side
       D = [1, 0, 0, 0.5, 0, 0.7, 1, 0, 0.5, 0, 0.8, 0.4],
       S = [0.4, 0.8, 0.7, 1, 0.6, 0.8, 0.4, 0.8, 0.7, 1, 0.7, 0.9];
     if (D[p]) this.hit(t, 130, 52, 0.34, 0.62 * D[p]);
     this.tick(t, 2300, 1.4, 0.055, 0.5 * S[p]);
+    // a roll at the end of the last bar
     if (bar == 7 && p > 5) this.tick(t + 0.071, 2700, 1.4, 0.045, 0.4);
     if (p % 3 == 0) this.bell(t, 1870, 0.24, 0.055);
     if (p == 0 && bar % 4 == 0) this.bell(t, 620, 1.5, 0.05);
   }
-  /** harmonium-ish pad with a plucked line, used by the title and the film */
+  /** One musical note. type 'reed' is like a harmonium; anything else is plucked. */
   note(t, f, d, v, type = 'reed', out = this.mus) {
     const c = this.c,
       g = c.createGain(),
@@ -190,6 +222,7 @@ export class Sound {
       g.gain.setValueAtTime(v, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + d);
     }
+    // two reeds slightly out of tune, as in a real one
     for (const x of type == 'reed' ? [-4, 3] : [0]) {
       const o = c.createOscillator();
       o.type = type == 'reed' ? 'sawtooth' : 'triangle';
@@ -201,6 +234,7 @@ export class Sound {
     }
     F.connect(g).connect(out);
   }
+  /** A horn. k is the kind of vehicle; a tram rings its bell instead. t: when, or now if left out. */
   horn(k = 'taxi', t) {
     if (!this.c || (!this.on && !t)) return;
     const c = this.c;
@@ -230,17 +264,20 @@ export class Sound {
       o.stop(t + 0.35);
     }
   }
+  /** Wheels over a kerb or a speed breaker. v: how hard, m/s. */
   thump(v) {
     if (!this.on) return;
     const t = this.c.currentTime;
     this.hit(t, 95, 38, 0.16, Math.min(0.5, v * 0.2), this.m);
   }
+  /** A collision. v: speed of the knock, m/s. */
   crash(v) {
     if (!this.on) return;
     const t = this.c.currentTime;
     this.hit(t, 150, 40, 0.25, Math.min(0.7, v * 0.05), this.m);
     this.tick(t, 900, 0.6, 0.22, Math.min(0.8, v * 0.07), this.m);
   }
+  /** Thunder: seven rumbles, each softer than the last. Starts in 0.6 seconds unless t is given. */
   thunder(t) {
     if (!this.c) return;
     t = t ?? this.c.currentTime + 0.6;
@@ -254,16 +291,19 @@ export class Sound {
         this.m,
       );
   }
+  /** Four rising notes: something went well. */
   good() {
     if (!this.on) return;
     const t = this.c.currentTime;
     [523, 659, 784, 1047].forEach((f, i) => this.note(t + i * 0.09, f, 0.6, 0.2, 'pluck', this.m));
   }
+  /** Three falling notes: a job failed. */
   bad() {
     if (!this.on) return;
     const t = this.c.currentTime;
     [330, 262, 196].forEach((f, i) => this.note(t + i * 0.15, f, 0.5, 0.2, 'pluck', this.m));
   }
+  /** A short blip, for a line of dialogue or a goal reached. */
   blip() {
     if (this.on) this.note(this.c.currentTime, 880, 0.12, 0.09, 'pluck', this.m);
   }

@@ -1,11 +1,30 @@
 // You: on foot, or at the wheel.
+// Main exports: Car (any vehicle that is driven with the full driving model) and Player (the walker,
+// and the camera that follows).
+//
+// Two kinds of angle, both in radians and both growing anticlockwise seen from above:
+//   h  heading of a vehicle. 0 is east. Forward is (cos h, -sin h) in x, z
+//   r  heading of a person. 0 is south. Forward is (sin r, cos r) in x, z
+// Short names in Car:
+//   d   the vehicle's figures from vehicles.js: L, W, H size in metres, max m/s, acc m/s2, grip, steer
+//   v   its 3D model       vf, vl  speed forward and sideways (to the right), m/s
+//   yr  turning speed, radians per second       st  angle of the front wheels, radians
+//   hy, hv  height of the body on its springs, and its speed      off  true when it is off the road
+//   rv, pv  speeds of the roll and the pitch
+// Short names in Player: cy, cp  camera turned sideways and tilted by hand; b  the body in people.js
 import * as THREE from 'three';
-import { M, collide, ray, nearRoad, onRoad, onBridge, inWater } from './geo.js';
+import { M, collide, ray, onRoad, onBridge } from './geo.js';
 import { makeVehicle, def, spin } from './vehicles.js';
 import { U } from './env.js';
+// cl keeps a number between two limits. ang brings an angle into -PI..PI
 const cl = THREE.MathUtils.clamp,
   ang = a => Math.atan2(Math.sin(a), Math.cos(a));
+/** A vehicle with the full driving model: yours, the ones you borrow, and Montu's. */
 export class Car {
+  /**
+   * kind is a name from vehicles.js such as 'taxi'. x, z in metres, h heading in radians.
+   * i picks the paint colour. v is a model to take over; without it a new one is made.
+   */
   constructor(scene, kind, x, z, h, i = 0, v) {
     this.kind = kind;
     this.d = def(kind);
@@ -31,9 +50,11 @@ export class Car {
     });
     this.pose();
   }
+  /** Forward speed in m/s. */
   get vv() {
     return this.vf;
   }
+  /** Puts the 3D model where the numbers say it is. */
   pose() {
     const v = this.v;
     v.position.set(this.x, 0, this.z);
@@ -41,8 +62,12 @@ export class Car {
     v.body.rotation.x = this.roll;
     v.body.rotation.z = this.pitch;
   }
-  /** in: throttle -1..1, steer -1(left)..1, hand brake */
+  /**
+   * Moves the car by dt seconds. thr: throttle -1..1. ste: steer -1 (left) to 1 (right). hb: hand brake.
+   * Afterwards this.hit is the hardest knock against a wall in m/s, 0 if there was none.
+   */
   step(dt, thr, ste, hb) {
+    // fast cars move in several small steps, so they do not jump through a wall
     const n = Math.max(1, Math.min(5, Math.ceil(Math.max((Math.abs(this.vf) * dt) / 0.4, dt / 0.02))));
     let h = 0;
     this.feel(dt);
@@ -53,7 +78,7 @@ export class Car {
     this.hit = h;
     this.body(dt);
   }
-  /** what is under the wheels: tarmac, footpath or grass, kerbs and speed breakers */
+  /** What is under the wheels: tarmac or not, kerbs and speed breakers. Gives the springs a kick. */
   feel(dt) {
     const s = Math.abs(this.vf);
     this.thump = 0;
@@ -64,11 +89,14 @@ export class Car {
     }
     const l = this.lb;
     this.lb = null;
+    // speed breakers, filed by 40 m squares in city.js
     if (M.brk)
       for (const b of M.brk.get(Math.floor(this.x / 40) + ',' + Math.floor(this.z / 40)) || []) {
+        // u: metres past the breaker along the road, w: metres off its middle
         const u = (this.x - b.x) * b.dx + (this.z - b.z) * b.dz,
           w = (this.z - b.z) * b.dx - (this.x - b.x) * b.dz;
         if (Math.abs(w) > b.w + 1 || Math.abs(u) > this.L * 0.32 + 2) continue;
+        // the same for the front (F) and rear (Rr) wheels. A change of sign means they went over it
         const c = Math.cos(this.h) * b.dx - Math.sin(this.h) * b.dz,
           F = u + c * this.L * 0.32,
           Rr = u - c * this.L * 0.32;
@@ -80,13 +108,14 @@ export class Car {
         break;
       }
   }
+  /** A bump from below. v: how hard, m/s. k: 1 lifts the nose, -1 the tail, 0 both. */
   kick(v, k = 0) {
     this.hv = (this.hv || 0) + v;
     this.pv = (this.pv || 0) + k * v * 0.42;
     this.thump = Math.max(this.thump, v);
     if (v > 1) this.vf *= 1 - v * 0.035;
   }
-  /** the body rides on springs: it dips, leans and settles */
+  /** The body rides on springs: it dips, leans and settles. Also turns the wheels. dt in seconds. */
   body(dt) {
     const s = Math.abs(this.vf),
       n = Math.ceil(dt / 0.012) || 1,
@@ -95,6 +124,7 @@ export class Car {
     this.hv ||= 0;
     this.pv ||= 0;
     this.rv ||= 0;
+    // ro, pi: the lean and the dip that cornering and braking ask for. b: how rough the ground is
     const ro = cl(-this.yr * this.vf * 0.0085, -0.11, 0.11),
       pi = cl((this.acc || 0) * 0.0048, -0.06, 0.06),
       b = this.off ? 0.05 : 0.012;
@@ -104,6 +134,7 @@ export class Car {
       Math.min(9, s) *
       dt *
       6;
+    // the springs, in steps small enough to stay steady
     for (let i = 0; i < n; i++) {
       this.hv += (-this.hy * 150 - this.hv * 11) * h;
       this.hy = cl(this.hy + this.hv * h, -0.1, 0.2);
@@ -116,13 +147,17 @@ export class Car {
     this.v.body.position.y = this.hy + Math.sin(U.time.value * 31) * 0.0016 * Math.min(1, s);
     this.pose();
   }
+  /** One small step of driving: engine, brakes, steering, sliding and walls. See step for the values. */
   sub(dt, thr, ste, hb) {
     const d = this.d,
+      // rain and soft ground both take away grip
       wet = (1 - U.wet.value * 0.28) * (this.off ? 0.82 : 1);
     this.hit = 0;
     const s = Math.abs(this.vf);
+    // the wheels turn less at speed
     const sm = d.steer / (1 + s * 0.062);
     this.st += (-ste * sm - this.st) * Math.min(1, dt * (ste ? 7 : 10));
+    // ---- engine and brakes: a is the acceleration in m/s2
     let a = 0;
     if (thr > 0) a = this.vf < -0.5 ? 14 : d.acc * (1 - Math.pow(Math.max(0, this.vf) / d.max, 1.6));
     else if (thr < 0) a = this.vf > 0.5 ? -15 * wet : -(this.vf > -7 ? d.acc * 0.7 : 0);
@@ -132,13 +167,14 @@ export class Car {
     if (this.off && s > 5) a -= Math.sign(this.vf) * (s - 5) * 0.32;
     const pf = this.vf;
     this.vf += a * dt;
+    // ---- steering: lim is the fastest turn the tyres can hold, yt the turn we ask for
     const grip = (hb ? 2.1 : d.grip) * wet,
       lim = ((hb ? 19 : thr < 0 && this.vf > 4 ? 12.5 : 15.5) * wet * (d.L > 5 ? 0.72 : 1)) / Math.max(4, s),
       yt = cl((this.vf * Math.tan(this.st)) / (d.L * 0.62), -lim, lim);
     this.yr += (yt * (hb ? 1.25 : 1) - this.yr) * Math.min(1, dt * 9);
     const dh = this.yr * dt;
     this.h += dh;
-    // momentum stays where it was; the car turns under it
+    // ---- sliding: momentum stays where it was; the car turns under it
     const c = Math.cos(dh),
       q = Math.sin(dh),
       f = this.vf * c - this.vl * q,
@@ -147,12 +183,14 @@ export class Car {
     this.vl = l * Math.exp(-grip * dt);
     this.skid =
       Math.abs(this.vl) > 1.6 || (hb && s > 4) ? Math.min(1, Math.abs(this.vl) / 5 + (hb ? 0.4 : 0)) : 0;
+    // ---- move. f is forward, r is to the right
     const fx = Math.cos(this.h),
       fz = -Math.sin(this.h),
       rx = -fz,
       rz = fx;
     this.x += (fx * this.vf + rx * this.vl) * dt;
     this.z += (fz * this.vf + rz * this.vl) * dt;
+    // ---- walls: the car is a row of circles, longer cars have more
     const r = d.W * 0.52,
       o = d.L / 2 - r;
     for (const k of d.L > 5 ? [1, 0.33, -0.33, -1] : [1, 0, -1]) {
@@ -165,6 +203,7 @@ export class Car {
         this.z += pz;
         let vx = fx * this.vf + rx * this.vl,
           vz = fz * this.vf + rz * this.vl;
+        // vn below 0 means moving into the wall. Bounce off a little and lose some speed
         const vn = vx * n[0] + vz * n[1];
         if (vn < 0) {
           this.hit = Math.max(this.hit, -vn);
@@ -179,8 +218,12 @@ export class Car {
     }
     this.acc = (this.vf - pf) / dt;
   }
+  /**
+   * Pushes this car apart from another vehicle o, and passes some of the knock on to it.
+   * o is a Car, a vehicle from traffic.js or a tram car.
+   */
   bump(o, dt) {
-    // other vehicles, as three circles against three circles
+    // this car as three circles, against three for the other one, or five if it is long
     const f = [Math.cos(this.h), -Math.sin(this.h)],
       g = [Math.cos(o.h), -Math.sin(o.h)],
       R = this.W * 0.5 + o.W * 0.5;
@@ -196,6 +239,7 @@ export class Car {
         if (D < R && D > 0.01) {
           const nx = dx / D,
             nz = dz / D,
+            // trams and long vehicles do not give way: we take the whole push
             m = o.tram || o.L > 6 ? 1 : 0.65;
           this.x += nx * (R - D) * m;
           this.z += nz * (R - D) * m;
@@ -213,6 +257,7 @@ export class Car {
             this.vl = vx * rx + vz * rz;
             this.yr += cl(k * (nx * rx + nz * rz) * vn * 0.22, -1.6, 1.6);
             if (vn < -1.5) this.hv = (this.hv || 0) + Math.min(1, -vn * 0.08);
+            // the other one is knocked aside: kx, kz in m/s and kr in radians per second, used by traffic.js
             if (!o.tram) {
               o.bump = 0.8;
               {
@@ -229,11 +274,14 @@ export class Car {
         }
       }
   }
+  /** Takes the model out of the scene. */
   dispose() {
     this.scene.remove(this.v);
   }
 }
+/** The person you play, on foot, in a car or on a tram, and the camera behind them. */
 export class Player {
+  /** G is the Game. ppl is the People that draws the body. */
   constructor(G, ppl) {
     this.G = G;
     this.ppl = ppl;
@@ -253,6 +301,7 @@ export class Player {
     this.shake = 0;
     this.view = 0;
   }
+  /** Makes the body. who: 'f' is a woman in a sari, anything else a man. */
   dress(who) {
     if (this.b) this.ppl.remove(this.b);
     this.b = this.ppl.add(
@@ -262,20 +311,25 @@ export class Player {
     );
     this.who = who;
   }
+  /** Whatever is moving you: the car, the front tram car, or yourself on foot. It has x and z. */
   get pos() {
     return this.car || this.tram?.cars[0] || this;
   }
+  /** Sit in the Car c. */
   enter(c) {
     this.car = c;
     this.b.vis = false;
     this.cy = 0;
     this.free = 0;
   }
+  /** Get out, on the left or on the right, whichever has more room. */
   leave() {
     const c = this.car;
     if (!c) return;
+    // eslint-disable-next-line no-unused-vars
     const p = { x: c.x + Math.sin(c.h) * -(c.W / 2 + 0.75) * 1, z: c.z + Math.cos(c.h) * -(c.W / 2 + 0.75) };
     let best = null;
+    // try both doors. The best one is where a wall pushes us the least
     for (const s of [-1, 1]) {
       const q = {
           x: c.x - Math.sin(c.h) * -s * (c.W / 2 + 0.75),
@@ -295,8 +349,10 @@ export class Player {
     this.b.vis = true;
     this.cy = 0;
   }
+  /** Walks for dt seconds. mx: right, mz: forward, each -1..1, as seen from the camera. run: faster. */
   walk(dt, mx, mz, run) {
     const l = Math.hypot(mx, mz);
+    // tv: the speed we want, m/s
     let tv = 0;
     if (l > 0.1) {
       const yaw = this.yaw + Math.atan2(-mx, mz);
@@ -314,18 +370,26 @@ export class Player {
     b.x = this.x;
     b.z = this.z;
     b.r = this.r;
+    // the legs: ph is the point in the stride, amp how long the stride is
     b.ph += this.v * dt * (this.v > 3 ? 2.9 : 4.4);
     b.amp += ((this.v > 0.15 ? Math.min(1.5, 0.6 + this.v * 0.17) : 0) - b.amp) * Math.min(1, dt * 9);
   }
+  /**
+   * Places the camera cam behind you. dt in seconds; 0 jumps there at once.
+   * lx, ly: how far the player turned the view since the last frame, in radians.
+   */
   camera(cam, dt, lx, ly) {
     const c =
       this.car || (this.tram && { ...this.tram.cars[0], vf: this.tram.sp, d: { H: 3, L: 14 }, L: 14 });
     if (lx || ly) {
       this.cy -= lx;
       this.cp = cl(this.cp + ly, -0.12, 1.1);
+      // seconds before the view swings back behind the car by itself
       this.free = 2.4;
     }
+    // t: the point to look at. dist: metres behind it. yaw: the side the camera is on
     let tx, tz, ty, dist, yaw;
+    // ---- in a vehicle
     if (c) {
       this.free -= dt;
       if (this.free < 0 && Math.abs(c.vf) > 2)
@@ -342,6 +406,7 @@ export class Player {
       ty = c.d.H * 0.72 + 0.35;
       this.fov += (56 + Math.min(20, sp * 0.62) - this.fov) * Math.min(1, dt * 3);
     } else {
+      // ---- on foot: the camera sits over the shoulder
       this.sy = undefined;
       yaw = this.yaw = this.yaw ?? 0;
       if (lx) this.yaw -= lx;
@@ -357,12 +422,14 @@ export class Player {
       }
       this.fov += (58 - this.fov) * Math.min(1, dt * 4);
     }
+    // ---- come closer if a wall is in the way
     const dx = Math.sin(yaw),
       dz = Math.cos(yaw),
       hd = dist * Math.cos(this.cp);
     const w = ray(tx, tz, dx, dz, hd + 0.5) - 0.45,
       d = Math.max(0.9, Math.min(hd, w));
     const Y = ty + Math.sin(this.cp) * dist + (hd - d) * 0.18;
+    // ---- glide there, or jump if it is more than 30 m away
     const k = dt ? 1 - Math.exp(-dt * (c ? 16 : 20)) : 1;
     const px = tx + dx * d,
       pz = tz + dz * d;

@@ -1,6 +1,20 @@
 // Sky, sun, haze, rain, and the mirrored view that wet streets and the river use.
+//
+// Exports: U, the values shared by all shaders, and makeEnv(), which builds the sky and the lights.
+//
+// Short names: st = weather state that the game changes, KEY = colours through the day,
+// zen / hor = colour at the top of the sky and at the horizon, hemi = light from the whole sky,
+// pm = tool that turns the sky into an environment map, es = small scene it photographs,
+// rt = image the mirror is drawn into, vc = the mirrored camera, rn = rain now, h = hour,
+// Q = quality settings from main.js, C(h) = make a colour.
 import * as THREE from 'three';
-import { glowTex } from './textures.js';
+import './textures.js'; // nothing is used from it here; this only keeps the order in which files are loaded
+/**
+ * Shared shader uniforms. Give the same object to a material and it follows along by itself.
+ * time: seconds. night, wet, rain: 0 to 1. noise: tileable noise image (textures.js).
+ * refl, reflM, reflOn: mirror image, matrix from world to mirror image, and whether to use it.
+ * sunDir: direction to the sun, or to the moon at night. hero: set to the player's place on the ground.
+ */
 export const U = {
   time: { value: 0 },
   night: { value: 0 },
@@ -14,7 +28,7 @@ export const U = {
   hero: { value: new THREE.Vector3() },
 };
 const C = h => new THREE.Color(h);
-// hour, zenith, horizon, sun colour, sun power, ambient power, exposure
+// hour, zenith, horizon, sun colour, sun power, ambient power, exposure (not read at present)
 const KEY = [
   [0, '#070b1c', '#1c2140', '#8fa4e0', 0.35, 0.34, 1],
   [4.6, '#0b1230', '#2b2c4e', '#8fa4e0', 0.35, 0.36, 1],
@@ -28,7 +42,15 @@ const KEY = [
   [19.2, '#0e1433', '#3a3158', '#8fa4e0', 0.32, 0.4, 1],
   [24, '#070b1c', '#1c2140', '#8fa4e0', 0.35, 0.34, 1],
 ].map(k => [k[0], C(k[1]), C(k[2]), C(k[3]), k[4], k[5], k[6]]);
+/**
+ * Builds sky, sun, fog and rain.
+ * @param {THREE.WebGLRenderer} renderer
+ * @param {THREE.Scene} scene
+ * @param {object} Q quality level: shadow, shadowR, rain and refl are used
+ * @returns {{st, set, sky, sun, hemi, mirror, rain}} st is the weather state, set and mirror run every frame
+ */
 export function makeEnv(renderer, scene, Q) {
+  // ---- sky dome: gradient, sun disc, clouds, stars
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(4200, 48, 24),
     new THREE.ShaderMaterial({
@@ -94,6 +116,7 @@ export function makeEnv(renderer, scene, Q) {
   sky.frustumCulled = false;
   sky.renderOrder = 70;
   scene.add(sky);
+  // ---- sun with shadows, sky light, haze
   const sun = new THREE.DirectionalLight(0xffffff, 4);
   sun.castShadow = true;
   const sz = Q.shadow;
@@ -107,6 +130,7 @@ export function makeEnv(renderer, scene, Q) {
   const hemi = new THREE.HemisphereLight(0xffffff, 0x6b5a45, 1);
   scene.add(hemi);
   scene.fog = new THREE.FogExp2(0xffffff, 0.0006);
+  // ---- a copy of the sky with plain ground below, photographed for reflections on shiny things
   const pm = new THREE.PMREMGenerator(renderer),
     es = new THREE.Scene(),
     sky2 = new THREE.Mesh(sky.geometry, sky.material.clone());
@@ -118,7 +142,7 @@ export function makeEnv(renderer, scene, Q) {
   );
   gnd.position.y = -30;
   es.add(gnd);
-  // rain
+  // ---- rain: each drop is a short line. The box of drops wraps around the camera in the shader.
   const RN = Q.rain,
     rp = new Float32Array(RN * 6),
     ro = new Float32Array(RN * 2);
@@ -173,15 +197,25 @@ export function makeEnv(renderer, scene, Q) {
   rain.frustumCulled = false;
   rain.visible = false;
   scene.add(rain);
+  // hour 0..24, cloud cover 0..1, rainT and wetT: the rain and wetness to drift towards (0..1),
+  // last and lastC: hour and rain when the environment map was last made, flash: seconds of lightning left
   const st = { hour: 8.2, cloud: 0.42, rainT: 0, wetT: 0, last: -9, lastC: -9, flash: 0 };
   let envRT = null;
   const a = new THREE.Color(),
     b = new THREE.Color();
+  /**
+   * Updates everything for this frame from st.
+   * @param {number} dt seconds since the last frame
+   * @param {THREE.Camera} cam
+   * @param {THREE.Vector3} focus point on the ground that shadows are centred on
+   */
   function set(dt, cam, focus) {
     U.time.value += dt;
     U.rain.value += (st.rainT - U.rain.value) * Math.min(1, dt * 0.5);
+    // streets get wet quickly and dry slowly
     const wt = Math.max(st.wetT, st.rainT);
     U.wet.value += (wt - U.wet.value) * Math.min(1, dt * (wt > U.wet.value ? 0.35 : 0.02));
+    // ---- find the two KEY rows around this hour and blend them
     const h = ((st.hour % 24) + 24) % 24;
     let i = 0;
     while (i < KEY.length - 2 && KEY[i + 1][0] <= h) i++;
@@ -199,6 +233,7 @@ export function makeEnv(renderer, scene, Q) {
     const lum = 0.25 + 0.75 * (1 - U.night.value);
     sm.zen.value.lerp(b.copy(grey).multiplyScalar(lum * 0.7), rn * 0.8);
     sm.hor.value.lerp(b.copy(grey).multiplyScalar(lum * 1.15), rn * 0.75);
+    // ---- one light plays the sun by day and the moon by night (isN). an: angle along its path
     const isN = h < 5.2 || h > 18.75;
     const an = isN ? (((h < 12 ? h + 24 : h) - 18.75) / 10.45) * Math.PI : ((h - 5.2) / 13.55) * Math.PI;
     U.sunDir.value
@@ -214,9 +249,11 @@ export function makeEnv(renderer, scene, Q) {
     hemi.color.lerp(b.set('#6b7fb8'), U.night.value * 0.5);
     hemi.groundColor.copy(sm.hor.value).multiplyScalar(0.5);
     hemi.intensity = L(5) * (4.3 - rn * 0.6) * (1 + U.night.value * 1.5);
+    // move the shadow camera in steps of eight shadow pixels, so that shadow edges do not crawl
     sun.target.position.set(Math.round(f.x / tx / 8) * tx * 8, 0, Math.round(f.z / tx / 8) * tx * 8);
     sun.position.copy(sun.target.position).addScaledVector(U.sunDir.value, 420);
     scene.fog.color.copy(sm.hor.value).lerp(sm.zen.value, 0.18);
+    // haze: thicker in rain, at night and around a quarter to seven in the morning
     scene.fog.density =
       0.00042 +
       rn * 0.0011 +
@@ -229,6 +266,7 @@ export function makeEnv(renderer, scene, Q) {
     sky.position.set(cam.position.x, 0, cam.position.z);
     rain.visible = rn > 0.02;
     rain.material.uniforms.cam.value.copy(cam.position);
+    // the environment map is slow to make, so only when the hour or the rain has changed enough
     if (Math.abs(h - st.last) > 0.2 || Math.abs(rn - st.lastC) > 0.2) {
       st.last = h;
       st.lastC = rn;
@@ -240,7 +278,7 @@ export function makeEnv(renderer, scene, Q) {
     }
     scene.environmentIntensity = 1.35 + U.night.value * 0.9;
   }
-  // planar mirror
+  // ---- planar mirror
   const W = Q.refl,
     rt = W
       ? new THREE.WebGLRenderTarget(W, Math.round(W * 0.56), {
@@ -253,6 +291,12 @@ export function makeEnv(renderer, scene, Q) {
   const vc = new THREE.PerspectiveCamera();
   const n = new THREE.Vector3(),
     tg = new THREE.Vector3();
+  /**
+   * Draws the scene upside down into U.refl, as seen in a flat mirror.
+   * @param {THREE.PerspectiveCamera} cam the real camera
+   * @param {number} y height of the mirror in metres
+   * @param {THREE.Object3D[]} hide things to leave out, such as the water itself
+   */
   function mirror(cam, y, hide) {
     if (!rt) return;
     vc.fov = cam.fov;
@@ -268,6 +312,7 @@ export function makeEnv(renderer, scene, Q) {
     vc.lookAt(tg);
     vc.updateMatrixWorld();
     vc.updateProjectionMatrix();
+    // the first matrix moves clip space (-1..1) to texture space (0..1)
     U.reflM.value
       .set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
       .multiply(vc.projectionMatrix)

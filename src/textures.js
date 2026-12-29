@@ -1,5 +1,15 @@
 // Every texture in the game is drawn here, in code, at load time.
+//
+// Exports: cv and tex (make a canvas, turn it into a texture), R (repeatable random numbers),
+// noiseTex, facades (walls), signAtlas and SIGNS (shop signs), leafTex, frondTex, glowTex.
+//
+// Short names in the facade code: S = tile size in pixels, F = list of tiles, t = the tools for one tile.
+// t.a = colour canvas, t.h = height canvas (brighter sticks out more), t.m = mask canvas
+// (red: glass, green: how much of the building's own paint colour shows, blue: roughness).
+// col = colour, ht = height 0..255, o.g = glass, o.t = tint 0..255, o.r = roughness 0..255,
+// sd = current random seed. A capital H is a height in pixels, because h is the height canvas.
 import * as THREE from 'three';
+/** Makes a canvas of w by h pixels. Returns [canvas, 2D context]. */
 export const cv = (w, h = w) => {
   const c = document.createElement('canvas');
   c.width = w;
@@ -7,11 +17,13 @@ export const cv = (w, h = w) => {
   return [c, c.getContext('2d', { willReadFrequently: true })];
 };
 let sd = 11;
+/** Random number that is the same on every run. R() is 0..1, R(a) is 0..a, R(a, b) is a..b. */
 export const R = (a = 1, b) => {
   sd = (sd * 16807) % 2147483647;
   const u = (sd - 1) / 2147483646;
   return b === undefined ? u * a : a + u * (b - a);
 };
+/** Canvas to texture. o.data: numbers rather than colours. o.clamp: do not repeat at the edges. */
 export const tex = (c, o = {}) => {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = o.data ? THREE.NoColorSpace : THREE.SRGBColorSpace;
@@ -19,9 +31,10 @@ export const tex = (c, o = {}) => {
   t.anisotropy = 8;
   return t;
 };
-/** tileable fbm noise: four different fields in rgba */
+/** Tileable fbm noise, S by S pixels: four different fields in rgba. */
 export function noiseTex(S = 512) {
   const d = new Uint8Array(S * S * 4);
+  // one grid of p by p random values
   const lat = (p, sd) => {
     const a = new Float32Array(p * p);
     let s = sd;
@@ -31,6 +44,7 @@ export function noiseTex(S = 512) {
     }
     return a;
   };
+  // noise from `oct` layers, each twice as fine as the one before. base: cells across in the first layer
   const f = (base, oct, seed) => {
     const o = new Float32Array(S * S);
     let amp = 1,
@@ -84,6 +98,7 @@ export function noiseTex(S = 512) {
 }
 // ---------- facades. One tile is one bay (3.2 m) by one floor (3.3 m).
 const S = 512;
+/** Draws one facade tile. draw gets the tools described at the top. Returns [colour, height, mask] canvases. */
 function tile(draw) {
   const [ca, a] = cv(S),
     [ch, h] = cv(S),
@@ -94,6 +109,7 @@ function tile(draw) {
   h.fillRect(0, 0, S, S);
   m.fillStyle = 'rgb(0,255,225)';
   m.fillRect(0, 0, S, S);
+  // faint stains all over the plaster
   for (let i = 0; i < 900; i++) {
     a.fillStyle = `rgba(${R() > 0.5 ? '255,255,250' : '70,60,50'},${R(0.05)})`;
     const r = R(3, 40);
@@ -101,6 +117,7 @@ function tile(draw) {
     a.ellipse(R(S), R(S), r, r * R(0.4, 1.6), 0, 0, 7);
     a.fill();
   }
+  // rectangle on all three canvases. Leave ht out to keep the height as it was.
   const box = (x, y, w, H, col, ht, o = {}) => {
     a.fillStyle = col;
     a.fillRect(x, y, w, H);
@@ -111,6 +128,7 @@ function tile(draw) {
     m.fillStyle = `rgb(${o.g ? 255 : 0},${o.t ?? 0},${o.r ?? 190})`;
     m.fillRect(x, y, w, H);
   };
+  // the same for any outline; path(context) must trace it
   const shape = (path, col, ht, o = {}) => {
     a.fillStyle = col;
     path(a);
@@ -122,6 +140,7 @@ function tile(draw) {
     path(m);
     m.fill();
   };
+  // soft shadow that fades downwards, al is its darkness
   const shade = (x, y, w, H, al = 0.35) => {
     const g = a.createLinearGradient(0, y, 0, y + H);
     g.addColorStop(0, `rgba(20,14,10,${al})`);
@@ -129,6 +148,7 @@ function tile(draw) {
     a.fillStyle = g;
     a.fillRect(x, y, w, H);
   };
+  // dirty streaks running down from y, up to l pixels long
   const drip = (x, y, w, l) => {
     for (let i = 0; i < w / 5; i++) {
       const X = x + R(w),
@@ -143,6 +163,7 @@ function tile(draw) {
   draw({ a, h, m, box, shape, shade, drip });
   return [ca, ch, cm];
 }
+/** Outline of an arched opening w wide and H tall. k: rise of the arch as a part of its width. */
 const arch =
   (x, y, w, H, k = 0.5) =>
   c => {
@@ -153,6 +174,7 @@ const arch =
     c.lineTo(x + w, y + H);
     c.closePath();
   };
+/** Shutter with slats. */
 const louvre = (t, x, y, w, H, col, open) => {
   t.box(x, y, w, H, col, 118);
   const n = Math.round(H / 13);
@@ -169,6 +191,7 @@ const louvre = (t, x, y, w, H, col, open) => {
   t.a.lineWidth = 2;
   t.a.strokeRect(x + 1, y + 1, w - 2, H - 2);
 };
+/** Window pane with a soft reflection. c: colour behind the glass. */
 const glass = (t, x, y, w, H, c = '#24333a') => {
   t.box(x, y, w, H, c, 60, { g: 1, r: 28 });
   const g = t.a.createLinearGradient(x, y, x + w, y + H);
@@ -178,10 +201,12 @@ const glass = (t, x, y, w, H, c = '#24333a') => {
   t.a.fillStyle = g;
   t.a.fillRect(x, y, w, H);
 };
+/** Moulding across the whole tile, with its shadow below. */
 const band = (t, y, H, c = '#f4f0e6', ht = 190) => {
   t.box(0, y, S, H, c, ht, { t: 150, r: 210 });
   t.shade(0, y + H, S, 34, 0.4);
 };
+/** Iron window bars. */
 const grille = (t, x, y, w, H, c = '#2b2b28') => {
   t.a.strokeStyle = c;
   t.a.lineWidth = 5;
@@ -196,11 +221,15 @@ const grille = (t, x, y, w, H, c = '#2b2b28') => {
   }
   t.a.stroke();
 };
+// The order matters: the index of a tile is the number that city.js puts in each wall.
+// 0..7 are upper floors by building style, 8..13 ground floors, 14 a blank wall, 15 the roof.
 const F = [
+  // 0 colonial
   t => {
     band(t, 0, 34);
     t.box(0, 34, 26, 478, '#f6f2ea', 165, { t: 200, r: 215 });
-    t.box(486, 34, 26, 478, '#f6f2ea', 165, { t: 200, r: 215 }); // 0 colonial, green shutters, arched
+    t.box(486, 34, 26, 478, '#f6f2ea', 165, { t: 200, r: 215 });
+    // arched window with green shutters
     t.shape(arch(126, 84, 260, 350, 0.42), '#f7f3ea', 185, { t: 120 });
     t.shape(arch(146, 104, 220, 330, 0.42), '#1d2b26', 50, { g: 1, r: 60 });
     louvre(t, 92, 196, 64, 238, '#2f6a50');
@@ -210,6 +239,7 @@ const F = [
     t.box(104, 434, 304, 18, '#efe9dc', 205, { t: 120 });
     t.drip(104, 452, 304, 60);
   },
+  // 1 long verandah
   t => {
     band(t, 0, 44, '#f8f4ea', 205);
     t.box(70, 70, 372, 404, '#28302c', 40, { g: 1, r: 80 });
@@ -217,7 +247,8 @@ const F = [
       louvre(t, x, 110, 88, 364, '#3d7f6b');
     }
     t.box(40, 60, 34, 452, '#fbf7ee', 210, { t: 140 });
-    t.box(438, 60, 34, 452, '#fbf7ee', 210, { t: 140 }); // 1 long verandah
+    t.box(438, 60, 34, 452, '#fbf7ee', 210, { t: 140 });
+    // iron railing, in colour and in height
     t.a.strokeStyle = '#1d2320';
     t.a.lineWidth = 6;
     t.h.strokeStyle = '#d0d0d0';
@@ -238,6 +269,7 @@ const F = [
     t.box(0, 486, 512, 26, '#efe9da', 225, { t: 120 });
     t.drip(40, 20, 420, 80);
   },
+  // 2 plain concrete, grille
   t => {
     t.box(96, 116, 320, 34, '#dcd8cd', 230, { t: 210 });
     t.shade(96, 150, 320, 60, 0.55);
@@ -249,7 +281,8 @@ const F = [
     t.box(104, 370, 304, 14, '#cfcabf', 200, { t: 180 });
     t.drip(104, 384, 304, 120);
     t.box(440, 0, 16, 512, '#8d8f8a', 210, { t: 40 });
-  }, // 2 plain concrete, grille
+  },
+  // 3 ribbon windows and an air conditioner
   t => {
     band(t, 0, 30, '#d9d5ca', 180);
     t.box(0, 130, 512, 220, '#c9c5ba', 140, { t: 120 });
@@ -258,7 +291,8 @@ const F = [
     t.a.fillStyle = '#777';
     for (let i = 0; i < 9; i++) t.a.fillRect(308, 258 + i * 9, 80, 4);
     t.drip(0, 350, 512, 110);
-  }, // 3 ribbon windows + ac
+  },
+  // 4 curtain wall
   t => {
     for (let i = 0; i < 3; i++)
       for (let j = 0; j < 2; j++) glass(t, 4 + i * 170, 6 + j * 254, 164, 246, j ? '#31535f' : '#3d6876');
@@ -266,7 +300,8 @@ const F = [
     for (let i = 0; i < 4; i++) t.a.fillRect(i * 170 - 4, 0, 8, 512);
     t.a.fillRect(0, 254, 512, 6);
     t.a.fillRect(0, 0, 512, 8);
-  }, // 4 curtain wall
+  },
+  // 5 bare brick
   t => {
     t.a.fillStyle = '#a65a3e';
     t.a.fillRect(0, 0, S, S);
@@ -278,7 +313,8 @@ const F = [
     glass(t, 160, 150, 192, 210, '#222b2e');
     grille(t, 156, 146, 200, 218, '#3d3a34');
     t.drip(0, 42, 512, 150);
-  }, // 5 bare brick
+  },
+  // 6 Writers' red
   t => {
     t.m.fillStyle = 'rgb(0,20,225)';
     t.m.fillRect(0, 0, S, S);
@@ -294,7 +330,8 @@ const F = [
     louvre(t, 258, 250, 102, 196, '#3c6b53');
     t.box(108, 446, 296, 20, '#efe3cc', 220);
     t.drip(108, 466, 296, 46);
-  }, // 6 writers' red
+  },
+  // 7 tin and plaster
   t => {
     for (let i = 0; i < 16; i++) {
       t.a.fillStyle = i % 2 ? 'rgba(0,0,0,.14)' : 'rgba(255,255,255,.1)';
@@ -307,20 +344,24 @@ const F = [
     t.box(170, 150, 150, 150, '#4b3a2c', 100);
     glass(t, 182, 162, 126, 126, '#1e2222');
     t.box(0, 0, 512, 20, '#6f6a60', 200);
-  }, // 7 tin and plaster
+  },
   // ---- ground floors 8..13
+  // 8 closed shutter
   t => {
     band(t, 0, 30);
     shop(t, '#3f6f86', 0);
   },
+  // 9 shop with shelves
   t => {
     band(t, 0, 30);
     shop(t, '#7f8a86', 1);
   },
+  // 10 cloth shop
   t => {
     band(t, 0, 30);
     shop(t, '#8c3b32', 2);
   },
+  // 11 old door
   t => {
     t.box(0, 0, 512, 40, '#efe9da', 215, { t: 150 });
     t.shape(arch(96, 70, 320, 442, 0.45), '#f7f2e6', 200, { t: 110 });
@@ -333,7 +374,8 @@ const F = [
     t.a.fillRect(244, 360, 6, 16);
     t.a.fillRect(264, 360, 6, 16);
     t.box(100, 488, 312, 24, '#a9a49a', 225);
-  }, // 11 old door
+  },
+  // 12 plain door
   t => {
     t.box(60, 120, 170, 392, '#5d4a39', 80);
     t.box(70, 130, 150, 382, '#77604a', 95);
@@ -342,16 +384,19 @@ const F = [
     grille(t, 294, 174, 162, 162);
     t.box(0, 470, 512, 42, '#7a4a3c', 190);
     t.drip(0, 0, 512, 240);
-  }, // 12 plain door
+  },
+  // 13 glass lobby
   t => {
     for (let i = 0; i < 2; i++) glass(t, 6 + i * 254, 60, 246, 430, '#2d4850');
     t.box(0, 0, 512, 58, '#5a6367', 200);
-  }, // 13 glass lobby
+  },
+  // 14 blank wall
   t => {
     t.drip(0, 0, 512, 420);
     t.drip(0, 0, 512, 300);
     t.box(0, 0, 512, 20, '#e4dfd3', 165, { t: 190 });
-  }, // 14 blank wall
+  },
+  // 15 roof
   t => {
     t.m.fillStyle = 'rgb(0,90,235)';
     t.m.fillRect(0, 0, S, S);
@@ -364,8 +409,9 @@ const F = [
     t.a.strokeStyle = 'rgba(60,55,48,.35)';
     t.a.lineWidth = 3;
     t.a.strokeRect(0, 0, S, S);
-  }, // 15 roof
+  },
 ];
+/** Fills the tile with bricks. c: brick colour as #rrggbb, mort: mortar colour. */
 function bricks(t, c, mort) {
   t.a.fillStyle = mort;
   t.a.fillRect(0, 0, S, S);
@@ -381,6 +427,7 @@ function bricks(t, c, mort) {
     t.h.fillRect(0, y * 16, S, 2);
   }
 }
+/** Shop front. c: shutter colour. k: 0 shutter down, 1 shelves of goods, 2 hanging cloth. */
 function shop(t, c, k) {
   t.box(20, 120, 472, 392, '#1a1512', 30, { r: 200 });
   if (k == 0) {
@@ -395,6 +442,7 @@ function shop(t, c, k) {
       t.h.fillRect(28, 120 + i * 15, 456, 5);
     }
     t.drip(28, 120, 456, 200);
+    // ---- open: light inside, brighter near the top
   } else {
     const g = t.a.createLinearGradient(0, 130, 0, 512);
     g.addColorStop(0, '#ffdf9c');
@@ -452,11 +500,17 @@ function shop(t, c, k) {
   t.box(0, 120, 22, 392, '#e6dfd0', 200, { t: 170 });
   t.box(490, 120, 22, 392, '#e6dfd0', 200, { t: 170 });
 }
+/**
+ * Draws all facade tiles and packs them into two array textures, one layer per tile.
+ * @returns {[THREE.DataArrayTexture, THREE.DataArrayTexture]} first: colour, with glass in alpha.
+ * Second: surface slope in red and green, roughness in blue, paint tint in alpha.
+ */
 export function facades() {
   const n = F.length,
     A = new Uint8Array(S * S * 4 * n),
     B = new Uint8Array(S * S * 4 * n);
   F.forEach((f, l) => {
+    // each tile has its own seed, so changing one does not change the others
     sd = 100 + l * 37;
     const [ca, ch, cm] = tile(f);
     const g = c => c.getContext('2d').getImageData(0, 0, S, S).data,
@@ -466,11 +520,13 @@ export function facades() {
     for (let y = 0; y < S; y++)
       for (let x = 0; x < S; x++) {
         const i = (y * S + x) * 4,
+          // canvases count rows from the top, textures from the bottom
           o = (l * S * S + (S - 1 - y) * S + x) * 4;
         A[o] = a[i];
         A[o + 1] = a[i + 1];
         A[o + 2] = a[i + 2];
         A[o + 3] = m[i];
+        // slope from the height difference between neighbours, wrapping at the edges
         const X = d => h[(y * S + ((x + d + S) % S)) * 4],
           Y = d => h[(((y + d + S) % S) * S + x) * 4];
         const nx = (X(-1) - X(1)) * 0.55 + (X(-3) - X(3)) * 0.3,
@@ -495,6 +551,7 @@ export function facades() {
   return [mk(A, true), mk(B)];
 }
 // ---------- shop signs: 4 x 16 atlas
+/** Shop signs: [name in Bengali, small line in English]. */
 export const SIGNS = [
   ['মা তারা মিষ্টান্ন ভান্ডার', 'SWEETS & CURD'],
   ['দে বুক স্টোর', 'BOOKS • STATIONERY'],
@@ -521,9 +578,11 @@ export const SIGNS = [
   ['বিরিয়ানি', 'WITH ALOO, ALWAYS'],
   ['মডার্ন ডেকরেটর্স', 'PANDAL • LIGHT • MIKE'],
 ];
+/** Draws 64 painted signs, 4 across and 16 down, 512 by 128 pixels each. Returns the texture. */
 export function signAtlas() {
   const [c, g] = cv(2048, 2048);
   sd = 5;
+  // background and lettering colours
   const P = [
     ['#b3202a', '#ffe9a8'],
     ['#0d4f8b', '#fff'],
@@ -548,6 +607,7 @@ export function signAtlas() {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     let z = 56;
+    // shrink the letters until the name fits
     do {
       g.font = `${i % 3 ? '700' : '400'} ${z}px ${i % 3 ? '"Baloo Da 2"' : 'Galada'}`;
       z -= 3;
@@ -555,6 +615,7 @@ export function signAtlas() {
     g.fillText(s[0], x + 256, y + 52);
     g.font = '600 25px "Hind Siliguri"';
     g.fillText(s[1], x + 256, y + 98);
+    // dirt
     for (let k = 0; k < 14; k++) {
       g.fillStyle = `rgba(40,28,20,${R(0.16)})`;
       g.fillRect(x + R(512), y, R(2, 14), R(128));
@@ -562,6 +623,7 @@ export function signAtlas() {
   }
   return tex(c, { clamp: 1 });
 }
+/** One clump of leaves with a see-through background. kind 0 also has red flowers. */
 export function leafTex(kind) {
   const [c, g] = cv(256);
   sd = kind * 31 + 3;
@@ -598,6 +660,7 @@ export function leafTex(kind) {
     }
   return tex(c, { clamp: 1 });
 }
+/** Palm frond: a stem along the middle with leaflets on both sides. */
 export function frondTex() {
   const [c, g] = cv(256, 128);
   g.strokeStyle = '#7f8f45';
@@ -620,6 +683,7 @@ export function frondTex() {
   }
   return tex(c, { clamp: 1 });
 }
+/** Soft round glow, white in the middle and clear at the edge. */
 export function glowTex() {
   const [c, g] = cv(128);
   const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);

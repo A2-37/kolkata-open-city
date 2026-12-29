@@ -1,9 +1,22 @@
 // The old city's great buildings, raised from their real footprints. Heights and fronts follow photographs.
+//
+// Exports: buildHistoric() makes them all, historicLights() lights their windows, setNight() tells it where
+// to read the night value. raise() turns an outline into a building; pane() and into() are small helpers.
+//
+// The outlines come from M.hist, made by tools/build-data.mjs. Lengths are metres, angles radians.
+// This file and landmarks.js import each other, so nothing from landmarks.js may be used before
+// buildHistoric() runs.
+//
+// Short names: K = kit of the whole building, s, b, q, g = kits of a part, m = material, p = outline as [x, z] points,
+// E = the walls from edges(), e = one wall, r = result of raise(), h = r.H = height of the walls,
+// k = rise of an arch as a part of its width (0 flat, 0.5 round, above 0.6 pointed), PI = Math.PI.
+// A wall e has: a, b ends, l length, t unit direction along it, n unit direction out of it, m middle, ry heading.
 import * as THREE from 'three';
-import { M, fromLL, nearRoad } from './geo.js';
+import { M, nearRoad } from './geo.js';
 import { Kit, stone, L } from './landmarks.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z),
   PI = Math.PI;
+/** Flat shape w by h, standing on y = 0 and centred on x = 0. k: see the top of the file. */
 const flat = (w, h, k) => {
   const s = new THREE.Shape(),
     r = w / 2,
@@ -19,18 +32,21 @@ const flat = (w, h, k) => {
   return new THREE.ShapeGeometry(s, k ? 5 : 1);
 };
 const cache = new Map();
+/** The same shape, kept and copied, because thousands of windows use the same few sizes. */
 export const pane = (w, h, k) => {
   const id = w.toFixed(2) + h.toFixed(2) + k;
   if (!cache.has(id)) cache.set(id, flat(w, h, k));
   return cache.get(id).clone();
 };
-/** put a finished kit into another at a place and heading; local +z faces out */
+/** Puts a finished kit s into another, K, at a place and heading; local +z faces out. */
 export const into = (K, s, x, y, z, ry) => {
   const m = new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z);
   for (const [k, a] of s.g) for (const g of a) K.add(k, g.applyMatrix4(m));
 };
+/** Pyramid or cone with its base at y. n: sides. */
 const cone = (K, m, x, y, z, r, h, n = 4, ry = PI / 4) =>
   K.add(m, new THREE.ConeGeometry(r, h, n).rotateY(ry).translate(x, y + h / 2, z));
+/** Gable: a triangle w wide and h high, d deep, facing z. */
 const prism = (K, m, x, y, z, w, h, d) => {
   const s = new THREE.Shape([
     new THREE.Vector2(-w / 2, 0),
@@ -39,6 +55,7 @@ const prism = (K, m, x, y, z, w, h, d) => {
   ]);
   K.add(m, new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }).translate(x, y, z - d / 2));
 };
+/** Flat list x, z, x, z.. to points, all listed the same way round so that edges() finds the outside. */
 const ring = a => {
   const p = [];
   for (let i = 0; i < a.length; i += 2) p.push([a[i], a[i + 1]]);
@@ -47,6 +64,7 @@ const ring = a => {
   if (A < 0) p.reverse();
   return p;
 };
+/** The walls of an outline. */
 const edges = p =>
   p.map((a, i) => {
     const b = p[(i + 1) % p.length],
@@ -55,8 +73,10 @@ const edges = p =>
       n = [t[1], -t[0]];
     return { a, b, l, t, n, ry: Math.atan2(n[0], n[1]), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
   });
+/** The wall that faces direction x, z best. Long walls count for more. */
 const front = (E, x, z) =>
   E.reduce((q, e) => ((e.n[0] * x + e.n[1] * z) * e.l > (q.n[0] * x + q.n[1] * z) * q.l ? e : q));
+/** The outline as a solid block from height y, h tall. */
 const solid = (K, m, p, y, h) => {
   const s = new THREE.Shape(p.map(q => new THREE.Vector2(q[0], -q[1])));
   K.add(
@@ -64,13 +84,27 @@ const solid = (K, m, p, y, h) => {
     new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false }).rotateX(-PI / 2).translate(0, y, 0),
   );
 };
-/** the workhorse: storeys of openings, pilasters, string courses, cornice and parapet on every wall */
+/**
+ * The workhorse: storeys of openings, pilasters, string courses, cornice and parapet on every wall.
+ * It also adds the collision walls.
+ * @param {Kit} K where to put it
+ * @param {number[][]} p outline
+ * @param {object} o
+ *   wall, trim, trim2, roof: materials. y: height of the plinth. bay: width of a bay.
+ *   floors: from the ground up, each { h: height, o, w: height and width of the openings, k: arch,
+ *     s: sill above the floor, n: openings per bay, ped: ledge above, mul: window bars, shut: shutter material }.
+ *   rail: 1 for a balustrade, otherwise par: height of the parapet. cren: battlements.
+ *   pil: [start height, width] for pilasters, with 'col' as a third value for round columns.
+ *   pin: [height, every so many bays] for pinnacles. mul: window bars on all floors.
+ * @returns {{E: object[], H: number}} the walls and their height
+ */
 export function raise(K, p, o) {
   const E = edges(p),
     H = o.floors.reduce((a, f) => a + f.h, o.y || 0);
   solid(K, o.wall, p, 0, H);
   solid(K, o.roof || (L.hroof ||= stone(0xa39a8c, { g: 0.6 })), p, H, 0.75);
   for (const e of E) {
+    // at: point s metres along the wall and `out` metres in front of it. band: moulding along the whole wall
     const at = (s, out) => [e.a[0] + e.t[0] * s + e.n[0] * out, e.a[1] + e.t[1] * s + e.n[1] * out],
       band = (y, h, d, m) => {
         const [x, z] = at(e.l / 2, d / 2 - 0.02);
@@ -88,10 +122,12 @@ export function raise(K, p, o) {
         K.box(o.trim, x, H + 0.9, z, 0.24, 0.75, 0.24, e.ry);
       }
     } else band(H + 0.7, o.par ?? 1.1, 0.4, o.trim2 || o.wall);
+    // very short walls stay plain
     if (e.l < 2.6) continue;
     const n = Math.max(1, Math.round(e.l / o.bay)),
       B = e.l / n;
     let y = o.y || 0;
+    // ---- windows, floor by floor
     for (const f of o.floors) {
       if (y > (o.y || 0)) band(y - 0.2, 0.42, 0.38, o.trim);
       const m = f.n || 1,
@@ -109,6 +145,7 @@ export function raise(K, p, o) {
           K.box(o.trim, x, y + f.s - 0.22, z, w + 0.8, 0.22, 0.34, e.ry);
         }
         if (f.mul || o.mul)
+          // eslint-disable-next-line no-unused-vars -- not used, safe to remove
           for (const [u, v, W, H] of [
             [0, 0, 0.12, f.o],
             [0, f.o * 0.34, w, 0.1],
@@ -124,6 +161,7 @@ export function raise(K, p, o) {
       }
       y += f.h;
     }
+    // ---- pilasters or columns
     if (o.pil)
       for (let i = 0; i <= n; i++) {
         const s = Math.min(e.l - 0.3, Math.max(0.3, i * B)),
@@ -137,6 +175,7 @@ export function raise(K, p, o) {
           K.box(o.trim, x, H - 1.3, z, o.pil[1] + 0.3, 0.6, 0.5, e.ry);
         }
       }
+    // ---- pinnacles, battlements
     if (o.pin)
       for (let i = 0; i <= n; i += o.pin[1] || 1) {
         const [x, z] = at(Math.min(e.l - 0.3, Math.max(0.3, i * B)), 0.1);
@@ -151,7 +190,12 @@ export function raise(K, p, o) {
   }
   return { E, H };
 }
-/** steps, columns, entablature and pediment. w wide, d deep, h to the top of the columns */
+/**
+ * Steps, columns, entablature and pediment. Returns a kit whose back is at z = 0 and which faces +z.
+ * o.w: width. o.d: depth. o.h: height to the top of the columns. o.n: columns in a row. o.rows: rows (1).
+ * o.r: column radius. o.base: height of the floor. o.ped: height of the pediment, 0 for none.
+ * o.m, o.step, o.tym: materials of the whole, the steps and the field in the pediment.
+ */
 function portico(o) {
   const s = new Kit(),
     { w, d, h, n, m } = o,
@@ -175,8 +219,10 @@ function portico(o) {
   } else s.box(m, 0, h + 2.5, d / 2, w, 1.3, d);
   return s;
 }
+/** Puts kit s on wall e. t: place along it, 0..1. out: metres in front of it. y: height. */
 const place = (K, s, e, t = 0.5, out = 0, y = 0) =>
   into(K, s, e.a[0] + e.t[0] * e.l * t + e.n[0] * out, y, e.a[1] + e.t[1] * e.l * t + e.n[1] * out, e.ry);
+/** Collision walls round something w wide and d deep in front of wall e, at t (0..1) along it. */
 const guard = (e, t, w, d) => {
   const c = e.l * t,
     P = (s, o) => [e.a[0] + e.t[0] * s + e.n[0] * o, e.a[1] + e.t[1] * s + e.n[1] * o],
@@ -188,17 +234,20 @@ const guard = (e, t, w, d) => {
   M.wall(...b, ...q);
   M.wall(...q, ...r);
 };
+/** Clock of radius r that faces +z. */
 const clock = (s, m, x, y, z, r) => {
   s.add(m, new THREE.CylinderGeometry(r, r, 0.16, 24).rotateX(PI / 2).translate(x, y, z));
   s.add(L.hdark, new THREE.TorusGeometry(r, 0.12, 6, 24).translate(x, y, z + 0.08));
   s.box(L.hdark, x, y, z + 0.12, 0.12, r * 0.8, 0.04);
   s.box(L.hdark, x + r * 0.25, y - 0.06, z + 0.12, r * 0.55, 0.12, 0.04);
 };
+/** Simple standing statue. k: size. */
 const statue = (s, m, x, y, z, k = 1) => {
   s.cyl(m, x, y, z, 0.62 * k, 0.36 * k, 1.9 * k, 8);
   s.cyl(m, x, y + 1.8 * k, z, 0.42 * k, 0.3 * k, 0.8 * k, 8);
   s.add(m, new THREE.SphereGeometry(0.27 * k, 8, 6).translate(x, y + 2.9 * k, z));
 };
+/** Calls f(kit, q) for the four sides of a tower. f draws the side that faces +z. */
 const four = (s, f) => {
   for (let q = 0; q < 4; q++) {
     const t = new Kit();
@@ -206,9 +255,11 @@ const four = (s, f) => {
     into(s, t, 0, 0, 0, (q * PI) / 2);
   }
 };
+/** Builds every building in jobs that has an outline on the map. Call once, after loadMap(). */
 export function buildHistoric(scene) {
   const H = M.hist;
   if (!H) return;
+  // windows, all in one material, so that they light up together
   L.hwin = new THREE.MeshStandardMaterial({
     color: 0x1c2220,
     roughness: 0.25,
@@ -225,14 +276,18 @@ export function buildHistoric(scene) {
     brick = stone(0xc25a42, { g: 0.7, c: 0.36, up: '.5,.25,.18', h: 40 }),
     slate = stone(0x7a332b, { g: 0.8 }),
     grey = stone(0xb9bcb8, { g: 0.7 }),
+    // eslint-disable-next-line no-unused-vars -- making a material uses up an id, which can change drawing order
     glass = new THREE.MeshStandardMaterial({ color: 0x2a3b45, roughness: 0.15, metalness: 0.5 }),
     green = stone(0x2f7a58, { g: 0.7 }),
     gold = new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.85, roughness: 0.3 }),
     bronze = new THREE.MeshStandardMaterial({ color: 0x26352f, metalness: 0.7, roughness: 0.4 });
+  // F: one storey for raise(): height, opening height, opening width, arch, sill, extras
   const F = (h, o, w, k, s = 1, x = {}) => ({ h, o, w, k, s, ...x }),
     done = (K, o) => K.build(scene);
   const get = k => H[k] && ring(H[k]);
+  // One function per building. The key is the name of its outline, see HIST in tools/build-data.mjs.
   const jobs = {
+    // ---- Writers' Building
     writers(p) {
       const K = new Kit(),
         r = raise(K, p, {
@@ -250,6 +305,7 @@ export function buildHistoric(scene) {
         }),
         e = front(r.E, 0, 1),
         h = r.H;
+      // projecting bays with columns: [place along the front, width, the big one]
       for (const [t, w, big] of [
         [0.05, 15, 0],
         [0.28, 15, 0],
@@ -287,6 +343,7 @@ export function buildHistoric(scene) {
       }
       done(K);
     },
+    // ---- Calcutta High Court
     highcourt(p) {
       const K = new Kit(),
         r = raise(K, p, {
@@ -303,6 +360,7 @@ export function buildHistoric(scene) {
         e = front(r.E, 0.35, 1),
         h = r.H,
         s = new Kit();
+      // ---- the tower in the middle
       s.box(red, 0, 0, 2, 12, h + 12, 12);
       for (const y of [7.6, 14.4, h + 0.6, h + 11.4]) s.box(cream, 0, y, 2, 12.6, 0.6, 12.6);
       s.add(cream, pane(6.4, 6.8, 0.8).translate(0, 0.2, 8.06));
@@ -337,6 +395,7 @@ export function buildHistoric(scene) {
       into(s, b, 0, 0, 2, 0);
       place(K, s, e, 0.5, 0);
       guard(e, 0.5, 12, 8);
+      // ---- small roofs near the ends of the long walls
       for (const q of r.E)
         if (q.l > 28)
           for (const t of [0.06, 0.94]) {
@@ -348,6 +407,7 @@ export function buildHistoric(scene) {
           }
       done(K);
     },
+    // ---- Raj Bhavan
     rajbhavan(p) {
       const K = new Kit(),
         r = raise(K, p, {
@@ -363,6 +423,7 @@ export function buildHistoric(scene) {
             F(4, 2, 1.7, 0, 1, { shut }),
           ],
         });
+      // the entrance is on the north side; c is the point on the map that dome and portico line up with
       const N = r.E.filter(e => e.n[1] < -0.75 && e.m[0] > -396 && e.m[0] < -336).sort(
           (a, b) => a.m[1] - b.m[1],
         ),
@@ -395,6 +456,7 @@ export function buildHistoric(scene) {
       guard(w, 0.5, 21, 13);
       done(K);
     },
+    // ---- Town Hall, a portico on both sides
     townhall(p) {
       const K = new Kit(),
         r = raise(K, p, {
@@ -422,6 +484,7 @@ export function buildHistoric(scene) {
       }
       done(K);
     },
+    // ---- Indian Museum
     museum(p) {
       const K = new Kit(),
         r = raise(K, p, {
@@ -446,6 +509,7 @@ export function buildHistoric(scene) {
       }
       done(K);
     },
+    // ---- Oberoi Grand hotel, with an arcade over the footpath
     oberoi(p) {
       const K = new Kit(),
         r = raise(K, p, {
@@ -481,6 +545,7 @@ export function buildHistoric(scene) {
       place(K, s, e, 0.5);
       done(K);
     },
+    // ---- Howrah station
     station(p) {
       const K = new Kit(),
         r = raise(K, p, {
@@ -497,6 +562,7 @@ export function buildHistoric(scene) {
         }),
         e = r.E.reduce((a, b) => (a.l > b.l ? a : b)),
         h = r.H;
+      // one tower at t along the front. k: size, c: with a clock
       const tw = (t, k, c) => {
         const s = new Kit(),
           w = 9 * k,
@@ -527,6 +593,7 @@ export function buildHistoric(scene) {
         tw(t, t > 0.4 && t < 0.6 ? 1.18 : 1, t > 0.4 && t < 0.5);
       done(K);
     },
+    // ---- New Market
     newmarket(p) {
       const K = new Kit(),
         r = raise(K, p, {
@@ -539,6 +606,7 @@ export function buildHistoric(scene) {
           floors: [F(8, 5.6, 4, 0.5, 0.2)],
         }),
         h = r.H;
+      // ---- gables along the long walls
       for (const e of r.E)
         if (e.l > 24)
           for (let s = 9; s < e.l - 6; s += 15) {
@@ -550,6 +618,7 @@ export function buildHistoric(scene) {
             g.add(L.hwin, pane(4.1, 2.5, 0.5).translate(0, h - 0.4, 0.79));
             place(K, g, e, s / e.l);
           }
+      // ---- the clock tower
       const e = front(r.E, -0.3, -1),
         s = new Kit();
       s.box(brick, 0, 0, 0, 8.4, 25, 8.4);
@@ -585,15 +654,16 @@ export function buildHistoric(scene) {
       place(K, s, e, 0.08, -2);
       done(K);
     },
+    // ---- St Paul's Cathedral. Not from an outline: placed by hand at x, z.
     paul() {
       const K = new Kit(),
         x = -451,
         z = 2254,
         ry = -0.175,
         s = new Kit();
-      const o = y => y;
       s.box(white, 0, 0, 0, 76, 15, 20);
       s.box(white, 0, 0, 0, 14, 16, 30);
+      // ---- nave and transept
       const body = (w, d) => {
         for (const b of [-1, 1]) {
           s.box(white, 0, 15, b * (d / 2 - 0.2), w, 1.4, 0.5);
@@ -602,6 +672,7 @@ export function buildHistoric(scene) {
         }
       };
       body(76, 20);
+      // ---- buttresses and windows between them
       for (const b of [-1, 1])
         for (let i = 0; i <= 11; i++) {
           const u = -37.4 + i * 6.8;
@@ -618,6 +689,7 @@ export function buildHistoric(scene) {
           }
         }
       s.box(grey, 0, 15, 0, 75, 0.5, 19);
+      // ---- fronts of the transept
       for (const b of [-1, 1]) {
         const q = new Kit();
         prism(q, white, 0, 16, 0, 14.6, 6.4, 1.2);
@@ -637,6 +709,7 @@ export function buildHistoric(scene) {
         }
         into(s, q, 0, 0, b * 15, b > 0 ? 0 : PI);
       }
+      // ---- the two ends
       for (const a of [-1, 1]) {
         const q = new Kit();
         prism(q, white, 0, 15.6, 0, 20, 6.6, 1);
@@ -649,6 +722,7 @@ export function buildHistoric(scene) {
         }
         into(s, q, a * 38, 0, 0, (a * PI) / 2);
       }
+      // ---- tower
       const t = new Kit();
       t.box(white, 0, 15, 0, 11, 27, 11);
       for (const y of [22, 33, 41.6]) t.box(cream, 0, y, 0, 11.7, 0.5, 11.7);
@@ -674,6 +748,7 @@ export function buildHistoric(scene) {
         }
       into(s, t, 0, 0, 0, 0);
       into(K, s, x, 0, z, ry);
+      // ---- collision walls. W takes points in the cathedral's own axes
       const C = Math.cos(ry),
         S = Math.sin(ry),
         W = (a, b, c, d) =>
@@ -691,6 +766,7 @@ export function buildHistoric(scene) {
       }
       done(K);
     },
+    // ---- Nakhoda Mosque
     nakhoda(p) {
       const deep = stone(0xb8443a, { g: 0.72, up: '.5,.3,.25', h: 45 }),
         iv = stone(0xf2ead2, { g: 0.8, up: '.7,.75,.6', h: 70 }),
@@ -709,6 +785,7 @@ export function buildHistoric(scene) {
           floors: [F(5.4, 4, 2.4, 0.8, 0.3), F(5.2, 3.7, 2.2, 0.8, 0.8), F(5.2, 3.7, 2.2, 0.8, 0.8)],
         }),
         h = r.H,
+        // the main gate goes on the long wall that is nearest to a street
         E = r.E.filter(e => e.l > 16).sort((a, b) => {
           const d = e => {
             const q = nearRoad(e.m[0] + e.n[0] * 3, e.m[1] + e.n[1] * 3, 3);
@@ -717,6 +794,7 @@ export function buildHistoric(scene) {
           return d(a) - d(b);
         }),
         e = E[0];
+      // onion dome of radius R, with its gold tip
       const dome = (k, m, x, y, z, R) => {
         const q = [];
         for (let i = 0; i <= 16; i++) {
@@ -732,6 +810,7 @@ export function buildHistoric(scene) {
         k.add(m, new THREE.LatheGeometry(q, 24).translate(x, 0, z));
         k.cyl(gold, x, y + R * 1.33, z, 0.12 * R ** 0.5, 0.02, R * 0.75, 8);
       };
+      // minaret T metres tall, w thick, with balconies and a small dome
       const min = (k, x, z, T, w) => {
         k.cyl(iv, x, 0, z, w, w * 0.8, T, 14);
         for (const f of [0.45, 0.68, 0.88]) {
@@ -745,6 +824,7 @@ export function buildHistoric(scene) {
         k.cyl(iv, x, T + w * 1.7, z, w * 1.15, w * 1.15, w * 0.3, 14);
         dome(k, tip, x, T + w * 2, z, w);
       };
+      // ---- the gate
       const s = new Kit();
       s.box(deep, 0, 0, 0.4, 12, h + 6, 4.4);
       s.box(iv, 0, h + 6, 0.4, 12.8, 0.8, 5);
@@ -758,6 +838,7 @@ export function buildHistoric(scene) {
       }
       place(K, s, e, 0.5, -2);
       guard(e, 0.5, 13, 1);
+      // ---- domes and minarets on the roof. c: middle of the outline
       const c = [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length];
       for (const [u, R] of [
         [0, 6],
@@ -774,6 +855,7 @@ export function buildHistoric(scene) {
       for (const q of p) min(K, q[0] + (c[0] - q[0]) * 0.03, q[1] + (c[1] - q[1]) * 0.03, h + 6, 0.7);
       done(K);
     },
+    // ---- Birla Planetarium. Not from an outline: placed by hand at x, z.
     planet() {
       const K = new Kit(),
         x = -379,
@@ -806,6 +888,7 @@ export function buildHistoric(scene) {
       }
       done(K);
     },
+    // ---- General Post Office
     gpo(p) {
       const K = new Kit(),
         s = new Kit(),
@@ -819,6 +902,7 @@ export function buildHistoric(scene) {
           pil: [1.3, 0.7, 'col'],
           floors: [F(7.4, 5.2, 2.1, 0.5, 0.6, { shut }), F(7, 4, 1.8, 0, 1.2, { ped: 1, shut })],
         });
+      // roof, drawn in towards the middle
       solid(
         K,
         slate,
@@ -826,6 +910,7 @@ export function buildHistoric(scene) {
         r.H,
         2.2,
       );
+      // ---- the round corner with its dome, built round 0, 0
       const cx = 0,
         cz = 0,
         R = 12.4;
@@ -872,6 +957,7 @@ export function buildHistoric(scene) {
             .translate(cx + Math.cos(a) * 8.82, 23, cz + Math.sin(a) * 8.82),
         );
       }
+      // ---- clocks on the drum
       for (let i = 0; i < 4; i++) {
         const q = new Kit(),
           a = ((i + 0.5) * PI) / 2;
@@ -880,6 +966,7 @@ export function buildHistoric(scene) {
       }
       s.cyl(cream, cx, 30, cz, 10, 10, 1, 36);
       s.cyl(white, cx, 31, cz, 9.2, 9, 1.6, 36);
+      // ---- dome with ribs
       s.dome(white, cx, 32.6, cz, 9, 11.6);
       for (let i = 0; i < 20; i++) {
         const a = (i / 20) * 2 * PI;
@@ -898,6 +985,7 @@ export function buildHistoric(scene) {
       s.cyl(white, cx, 44, cz, 1.5, 1.3, 2.2, 12);
       s.dome(white, cx, 46.2, cz, 1.4, 1.6);
       s.cyl(gold, cx, 47.7, cz, 0.12, 0.03, 4.6, 6);
+      // ---- where the round corner stands
       const X = -339,
         Z = -898;
       into(K, s, X, 0, Z, 0.66);
@@ -908,12 +996,15 @@ export function buildHistoric(scene) {
       }
       done(K);
     },
+    // ---- St Andrew's Church
     andrew(p) {
       church(p, -0.35, 1, 2.4);
     },
+    // ---- St John's Church
     john(p) {
       church(p, -1, -0.3);
     },
+    // ---- Royal Insurance Building
     royal(p) {
       const K = new Kit(),
         r = raise(K, p, {
@@ -941,6 +1032,7 @@ export function buildHistoric(scene) {
         }
       done(K);
     },
+    // ---- Esplanade Mansions, with a round tower at one corner
     mansions(p) {
       const K = new Kit(),
         r = raise(K, p, {
@@ -973,6 +1065,7 @@ export function buildHistoric(scene) {
       K.dome(green, q[0], r.H + 4.6, q[1], 4, 4.6);
       done(K);
     },
+    // ---- Presidency University
     presidency(p) {
       const K = new Kit(),
         r = raise(K, p, {
@@ -992,13 +1085,16 @@ export function buildHistoric(scene) {
       place(K, s, e, 0.5);
       done(K);
     },
+    // ---- Reserve Bank of India
     rbi(p) {
       tower(p, 17, 3.7, cream, grey);
     },
+    // ---- Tata Centre
     tata(p) {
       tower(p, 18, 4.1, white, grey);
     },
   };
+  /** Church with a portico and a steeple. x, z: direction that the front faces. d: depth of the portico. */
   function church(p, x, z, d = 4.6) {
     const K = new Kit(),
       r = raise(K, p, {
@@ -1036,6 +1132,7 @@ export function buildHistoric(scene) {
     place(K, s, e, 0.5);
     K.build(scene);
   }
+  /** Plain modern tower. n: storeys, fh: height of one, wall and band: materials. */
   function tower(p, n, fh, wall, band) {
     const K = new Kit(),
       E = edges(p),
@@ -1069,6 +1166,7 @@ export function buildHistoric(scene) {
     }
     done(K);
   }
+  // one broken building must not stop the rest
   for (const k of Object.keys(jobs)) {
     const p = get(k);
     if (!p && !['paul', 'planet'].includes(k)) {
@@ -1082,8 +1180,11 @@ export function buildHistoric(scene) {
     }
   }
 }
+/** Lights the windows at night. Call every frame. */
 export function historicLights() {
   if (L.hwin) L.hwin.emissiveIntensity = U_night() * 1.1;
 }
+// a function that gives night as 0..1
 let U_night = () => 0;
+/** f() must return night as 0..1. */
 export const setNight = f => (U_night = f);

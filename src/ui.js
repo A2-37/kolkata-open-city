@@ -1,9 +1,22 @@
-// Panels, the paper map, the little round map.
+// The paper map, the little round map, and the places to find.
+// Main exports: $ (finds an element), PLACES, drawMap, mini (the round map), Map (the full-screen map).
+// The map is painted once onto a canvas (base). Both maps then only copy pieces of it.
+//
+// Short names: x, z metres in the world (z grows to the south); la, lo latitude and longitude;
+//   g a canvas drawing context; S map pixels per metre; k zoom; G the Game from game.js
+// A mark is { x, z, c colour, r size in pixels, pin 1 to keep it at the edge when it is far away }.
 import { M, toLL, nearRoad } from './geo.js';
 import { cv } from './textures.js';
+/** The first element that matches a CSS selector, for example $('#money'). */
 export const $ = s => document.querySelector(s);
+// map pixels per metre
 const S = 0.5;
+// the painted map, once drawMap has run
 let base;
+/**
+ * The places to find: [English name, Bengali name, latitude, longitude, one true sentence].
+ * Add new ones at the end: saved games remember a place by its number in this list.
+ */
 export const PLACES = [
   [
     'Howrah Bridge',
@@ -78,15 +91,18 @@ export const PLACES = [
     'White Makrana marble, the same stone as the Taj Mahal. Finished in 1921.',
   ],
 ];
+/** Paints the whole city onto a canvas. Needs loadMap to have finished. Returns the canvas. */
 export function drawMap() {
   const [x0, z0, x1, z1] = M.b,
     W = Math.round((x1 - x0) * S),
     H = Math.round((z1 - z0) * S),
     [c, g] = cv(W, H);
+  // X and Z turn metres into pixels
   const X = x => (x - x0) * S,
     Z = z => (z - z0) * S;
   g.fillStyle = '#efe9dc';
   g.fillRect(0, 0, W, H);
+  // ---- parks, playing fields and water. poly also leaves holes open
   const poly = (p, f) => {
     g.fillStyle = f;
     g.beginPath();
@@ -100,6 +116,7 @@ export function drawMap() {
   M.green.forEach(p => poly(p, '#c5dfae'));
   M.pitch.forEach(p => poly(p, '#b1d59a'));
   M.water.forEach(p => poly(p, '#9cc9dc'));
+  // ---- buildings, filled in groups of 150 to keep each path small
   g.fillStyle = '#ddd4c3';
   g.beginPath();
   let nb = 0;
@@ -114,6 +131,8 @@ export function drawMap() {
   }
   g.fill();
   g.lineCap = g.lineJoin = 'round';
+  // ---- streets, sorted by class: first a wide dark line, then a narrower light one on top
+  // L(paths, width, colour) draws lines
   const L = (p, w, s) => {
     g.lineWidth = w;
     g.strokeStyle = s;
@@ -134,12 +153,13 @@ export function drawMap() {
   for (let i = 5; i >= 0; i--) L(by[i], w[i] + 1.6, i < 2 ? '#c08a3a' : '#bfb5a3');
   for (let i = 5; i >= 0; i--) L(by[i], w[i], i == 0 ? '#f7c968' : i == 1 ? '#fbdf98' : '#fff');
   g.setLineDash([4, 3]);
+  // ---- tram lines, dashed
   const t = new Path2D();
   for (const q of M.tram)
     for (let i = 0; i < q.length; i += 2) i ? t.lineTo(X(q[i]), Z(q[i + 1])) : t.moveTo(X(q[i]), Z(q[i + 1]));
   L(t, 1.3, '#2467a8');
   g.setLineDash([]);
-  // street names along the long ones
+  // ---- street names, on the longest straight piece, big roads first
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   const used = [];
@@ -165,10 +185,12 @@ export function drawMap() {
     const f = r.c < 2 ? 10 : 8;
     g.font = `600 ${f}px "Hind Siliguri"`;
     const tw = g.measureText(r.n).width;
+    // skip a name that does not fit, or that is too close to another one
     if (bl * S < tw * 0.75 || used.some(u => Math.hypot(u[0] - ax, u[1] - az) < (u[2] == r.n ? 170 : 42)))
       continue;
     used.push([ax, az, r.n]);
     let an = Math.atan2(bz - az, bx - ax);
+    // never upside down
     if (Math.abs(an) > Math.PI / 2) an += Math.PI;
     g.save();
     g.translate((ax + bx) / 2, (az + bz) / 2);
@@ -183,7 +205,13 @@ export function drawMap() {
   base = c;
   return c;
 }
+/**
+ * Draws the little round map.
+ * g: its drawing context. x, z: the middle. yaw: turns the map, in radians.
+ * o: { route list of [x, z], marks, head which way the arrow points, in radians }
+ */
 export function mini(g, x, z, yaw, o) {
+  // R: radius in pixels, sc: zoom
   const R = 110,
     sc = 1.05;
   g.save();
@@ -222,6 +250,7 @@ export function mini(g, x, z, yaw, o) {
     });
     g.stroke();
   }
+  // ---- marks. Pinned ones slide along the rim when they are too far away
   for (const m of o.marks || []) {
     let a = (m.x - x) * S,
       b = (m.z - z) * S;
@@ -241,6 +270,7 @@ export function mini(g, x, z, yaw, o) {
     g.stroke();
   }
   g.restore();
+  // ---- you
   g.save();
   g.translate(R, R);
   g.rotate(o.head ?? 0);
@@ -256,7 +286,7 @@ export function mini(g, x, z, yaw, o) {
   g.stroke();
   g.fill();
   g.restore();
-  // alpona rim
+  // ---- the rim, dotted like alpona, and the N for north
   g.save();
   g.translate(R, R);
   g.lineWidth = 9;
@@ -287,12 +317,19 @@ export function mini(g, x, z, yaw, o) {
   g.fillText('N', 0, 1);
   g.restore();
 }
+/** A link to a spot in Google Maps. */
 export const gmaps = (la, lo) =>
   `https://www.google.com/maps/search/?api=1&query=${la.toFixed(6)}%2C${lo.toFixed(6)}`;
+/** A link to Google Street View at a spot. h: which way to look, in degrees from north. */
 export const gview = (la, lo, h = 0) =>
   `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${la.toFixed(6)}%2C${lo.toFixed(6)}&heading=${Math.round(((h % 360) + 360) % 360)}`;
-/** full-screen paper map */
+/**
+ * The full-screen paper map. It shares its name with the built-in Map, so game.js imports it as PaperMap
+ * and this file writes globalThis.Map for the built-in one.
+ * x, z: the middle of the view in metres. k: zoom. sel: the spot that was tapped.
+ */
 export class Map {
+  /** Sets up dragging, pinching, the wheel and tapping. G is the Game. */
   constructor(G) {
     this.G = G;
     this.c = $('#mapc');
@@ -301,6 +338,7 @@ export class Map {
     this.x = 0;
     this.z = 0;
     const c = this.c;
+    // d: last pointer position. moved: how far it went, to tell a tap from a drag. pts: fingers down
     let d = null,
       moved = 0;
     const pts = new globalThis.Map();
@@ -312,6 +350,7 @@ export class Map {
     });
     c.addEventListener('pointermove', e => {
       if (!d || !pts.has(e.pointerId)) return;
+      // two fingers: zoom by how much further apart they are
       if (pts.size == 2) {
         const o = [...pts.entries()].find(p => p[0] != e.pointerId)[1],
           p = pts.get(e.pointerId),
@@ -343,6 +382,7 @@ export class Map {
       'wheel',
       e => {
         e.preventDefault();
+        // keep the spot under the mouse where it is
         const [a, b] = this.un(e),
           k = Math.exp(-e.deltaY * 0.0014);
         this.k = Math.max(0.3, Math.min(6, this.k * k));
@@ -354,6 +394,7 @@ export class Map {
       { passive: false },
     );
   }
+  /** The spot on the map under a mouse or touch event, as [x, z] in metres. */
   un(e) {
     const r = this.c.getBoundingClientRect(),
       q = this.c.width / r.width;
@@ -362,6 +403,7 @@ export class Map {
       ((e.clientY - r.top) * q - this.c.height / 2) / this.k / S + this.z,
     ];
   }
+  /** Shows the map with you in the middle. */
   open() {
     const p = this.G.me();
     this.x = p.x;
@@ -371,12 +413,14 @@ export class Map {
     this.size();
     this.info(null);
   }
+  /** Fits the canvas to the window. */
   size() {
     const r = this.c.getBoundingClientRect();
     this.c.width = r.width * devicePixelRatio;
     this.c.height = r.height * devicePixelRatio;
     this.draw();
   }
+  /** A tap: picks a famous place within 22 pixels, or else the street there. */
   click(e) {
     const [x, z] = this.un(e);
     let best = null,
@@ -391,6 +435,9 @@ export class Map {
     const r = nearRoad(x, z, 5);
     this.info(best || { x, z, t: r?.r.n || 'An unnamed lane', f: '', any: 1 });
   }
+  /**
+   * Fills the panel beside the map. p is a place, or { x, z, t title, f text, any 1 }; null shows the intro.
+   */
   info(p) {
     this.sel = p;
     const b = $('#mapinfo');
@@ -402,6 +449,7 @@ export class Map {
     }
     const [la, lo] = toLL(p.x, p.z);
     b.innerHTML = '';
+    // el(tag, text, class) adds an element
     const el = (t, x, c) => {
       const e = document.createElement(t);
       e.textContent = x;
@@ -422,6 +470,7 @@ export class Map {
       this.G.closeMap();
     };
     row.append(bt);
+    // you may jump to places you have found, or anywhere when no job or fare is on
     if (p.seen || (p.any && this.G.free())) {
       const f = document.createElement('button');
       f.textContent = 'Go there now';
@@ -444,6 +493,7 @@ export class Map {
     }
     this.draw();
   }
+  /** Draws the map as it is now: city, route, places, marks and you. */
   draw() {
     const { g, c, k } = this,
       w = c.width,
@@ -452,6 +502,7 @@ export class Map {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = '#e4dccb';
     g.fillRect(0, 0, w, h);
+    // P turns metres into canvas pixels
     const P = (x, z) => [(x - this.x) * S * k + w / 2, (z - this.z) * S * k + h / 2];
     const [a, b] = P(M.b[0], M.b[1]);
     g.imageSmoothingQuality = 'high';

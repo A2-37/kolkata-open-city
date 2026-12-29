@@ -1,7 +1,17 @@
 // Cars, buses, autos and trams that keep left and mostly behave.
+// Main export: Traffic. These vehicles slide along the street graph of geo.js, which is much cheaper than
+// the full driving model in player.js.
+//
+// A vehicle a has: kind; x, z in metres; h heading in radians (0 is east); v 3D model; d its figures;
+//   E the street edge it is on, s metres along it, next the edge after that
+//   sp speed and want the speed it likes, m/s; off 0..1 picks its lane
+//   stuck, ghost, way, bump  timers in seconds: waiting, driving through others, making room, knocked
+//   kx, kz, kr  a knock from your car, sideways in m/s and turning in radians per second
+// Elsewhere: f metres in front, l metres to the side, obs things to stop for.
 import * as THREE from 'three';
 import { M, nearRoad } from './geo.js';
 import { makeVehicle, def, spin } from './vehicles.js';
+// what can appear. A kind that is listed more often is seen more often
 const KINDS = [
   'taxi',
   'taxi',
@@ -18,27 +28,36 @@ const KINDS = [
   'rick',
   'truck',
 ];
+// the street corners. A function, because the map loads after this file
 const N = () => M.nodes;
+/** All the vehicles that drive themselves. */
 export class Traffic {
+  /** n is how many vehicles to keep around you. */
   constructor(scene, n) {
     this.s = scene;
     this.n = n;
     this.a = [];
     this.i = 0;
+    // pool: models waiting to be used again. jam: 1 is normal traffic, less is emptier
     this.trams = [];
     this.pool = {};
     this.jam = 1;
   }
+  /** A model of kind k, used before if there is one. */
   get(k) {
     const p = this.pool[k];
     if (p?.length) return p.pop();
     return makeVehicle(k, this.i++);
   }
+  /** Takes vehicle a off the street and keeps its model for later. */
   drop(a) {
     this.s.remove(a.v);
     (this.pool[a.kind] || (this.pool[a.kind] = [])).push(a.v);
     this.a.splice(this.a.indexOf(a), 1);
   }
+  /**
+   * Adds a vehicle on a street r0 to r1 metres from x, z. Returns it, or nothing after 10 failed tries.
+   */
   spawn(x, z, r0, r1) {
     for (let t = 0; t < 10; t++) {
       const an = Math.random() * 6.283,
@@ -48,12 +67,14 @@ export class Traffic {
       const dd = Math.hypot(q.x - x, q.z - z);
       if (dd < r0 * 0.85 || dd > r1 * 1.15) continue;
       let kind = KINDS[(Math.random() * KINDS.length) | 0];
+      // buses and trucks need a big road, and only rickshaws fit the narrow ones
       if (
         ((kind == 'bus' || kind == 'truck') && (q.r.c > 1 || q.r.w < 7.5)) ||
         (q.r.w < 5.8 && kind != 'rick')
       )
         continue;
       if (kind == 'rick' && q.r.c < 2) kind = 'taxi';
+      // go one way or the other, as far as one-way streets allow
       let E = M.adj[q.s.a].find(e => e.b == q.s.b && e.r == q.r),
         s = q.t * q.s.l;
       if (!E || Math.random() < 0.5) {
@@ -91,6 +112,7 @@ export class Traffic {
       return a;
     }
   }
+  /** How many metres left of the middle vehicle a drives on edge E. */
   lane(a, E) {
     const w = E.r.w,
       o = E.r.o;
@@ -101,6 +123,7 @@ export class Traffic {
     }
     return w > 10 ? (a.off > 0.5 ? w * 0.14 : w * 0.34) : w * 0.24;
   }
+  /** Where vehicle a should be, or will be after "ahead" more metres. Returns [x, z, heading]. */
   at(a, ahead = 0) {
     let E = a.E,
       s = a.s + ahead;
@@ -117,6 +140,10 @@ export class Traffic {
       o = this.lane(a, E);
     return [ax + dx * s + dz * o, az + dz * s - dx * o, Math.atan2(-dz, dx)];
   }
+  /**
+   * Chooses the next street at the corner: mostly straight on and along bigger roads, with some luck.
+   * Turns back if there is no other way.
+   */
   pick(a) {
     const L = M.adj[a.E.b].filter(
       e =>
@@ -142,6 +169,7 @@ export class Traffic {
     }
     return best;
   }
+  /** You used the horn in car c: whoever is just in front makes room for five seconds. */
   horn(c) {
     const fx = Math.cos(c.h),
       fz = -Math.sin(c.h);
@@ -152,11 +180,17 @@ export class Traffic {
       if (f > 0 && f < 16 && Math.abs(dx * fz - dz * fx) < 3) a.way = 5;
     }
   }
+  /** Moves the 3D model. */
   pose(a) {
     a.v.position.set(a.x, 0, a.z);
     a.v.rotation.y = a.h;
   }
+  /**
+   * Moves all the traffic by dt seconds. x, z is where you are. obs is a list of things to stop for,
+   * each with x, z, L and W in metres.
+   */
   update(dt, x, z, obs) {
+    // ---- keep the streets filled. New ones appear out of sight, except at the start
     const cap = Math.round(this.n * this.jam);
     let b = 2;
     while (this.a.length < cap && b--) this.spawn(x, z, this.a.length < cap * 0.5 ? 25 : 110, 230);
@@ -168,9 +202,11 @@ export class Traffic {
       }
       const fx = Math.cos(a.h),
         fz = -Math.sin(a.h);
+      // ---- how fast it may go. lim is lowered by each reason to slow down
       let lim = a.want;
       a.next = a.next || this.pick(a);
       if (a.next) {
+        // slow down before a sharp corner
         const n = N(),
           q = a.next,
           h = Math.atan2(-(n[q.b * 2 + 1] - n[q.a * 2 + 1]), n[q.b * 2] - n[q.a * 2]);
@@ -178,6 +214,7 @@ export class Traffic {
         if (d > 0.5 && a.E.l - a.s < 12) lim = Math.min(lim, 3.6);
       }
       let blk = null;
+      // chk(o): is o in the way? Then keep a gap
       const chk = o => {
         const dx = o.x - a.x,
           dz = o.z - a.z,
@@ -202,6 +239,7 @@ export class Traffic {
       }
       for (const o of obs) chk(o);
       for (const t of this.trams) for (const c of t.cars) chk(c);
+      // ---- stuck: after a while drive through other traffic, but only sound the horn at you
       a.ghost = Math.max(0, (a.ghost || 0) - dt);
       if (a.sp < 0.4 && blk) {
         a.stuck += dt;
@@ -220,6 +258,7 @@ export class Traffic {
         a.bump -= dt;
         lim = 0;
       }
+      // ---- move along the street
       a.sp += THREE.MathUtils.clamp(lim - a.sp, -14 * dt, 3.4 * dt);
       a.s += a.sp * dt;
       if (a.s >= a.E.l) {
@@ -231,6 +270,7 @@ export class Traffic {
         a.E = a.next;
         a.next = null;
       }
+      // ---- knocked by your car: slide, and calm down
       if (a.kx || a.kz || a.kr) {
         a.x += a.kx * dt;
         a.z += a.kz * dt;
@@ -241,11 +281,13 @@ export class Traffic {
         a.kr = (a.kr || 0) * e;
         if (Math.abs(a.kx) + Math.abs(a.kz) < 0.05) a.kx = a.kz = a.kr = 0;
       }
+      // ---- glide towards the lane. When making room, w metres further left
       const [tx, tz, h] = this.at(a);
       const k = Math.min(1, dt * (a.way > 0 ? 1.2 : 3.2)),
         w = a.way > 0 ? Math.min(1.3, a.E.r.w * 0.15) : 0;
       a.x += (tx - Math.sin(h) * w - a.x) * k;
       a.z += (tz - Math.cos(h) * w - a.z) * k;
+      // ---- turn towards a point a little ahead
       let mv = h;
       const T = this.at(a, 3.5 + a.d.L * 0.4);
       const ax = T[0] - a.x,
@@ -260,6 +302,12 @@ export class Traffic {
     for (const t of this.trams) this.tram(t, dt, obs);
   }
   // ---- trams run on the real rails
+  /**
+   * Puts n trams of two cars each on the longest tracks.
+   * A track is { p points, s metres from the start at each point, l length }.
+   * A tram t is { cars, w track, s metres along it, dir 1 or -1, sp speed, stop seconds left at a stop,
+   * trail where the front has been, hold seconds blocked, go seconds of pushing on, next metres to a stop }.
+   */
   initTrams(n) {
     this.tw = M.tram
       .map(t => {
@@ -281,9 +329,11 @@ export class Traffic {
       });
       const t = { cars, trail: [], w: big[i], s: big[i].l * 0.4, dir: 1, sp: 5, stop: 0 };
       this.trams.push(t);
+      // run it for a moment, so that the second car lines up behind the first
       for (let k = 0; k < 60; k++) this.tram(t, 0.05, []);
     }
   }
+  /** Moves the tram t by dt seconds. obs is the same list as in update. */
   tram(t, dt, obs) {
     const h = t.cars[0],
       fx = Math.cos(h.h),
@@ -296,6 +346,7 @@ export class Traffic {
         l = Math.abs(dx * fz - dz * fx);
       if (f > 0 && f < 13 && l < 2) lim = Math.min(lim, Math.max(0, f - 7.5));
     }
+    // blocked for five seconds by traffic, not by you: push on slowly
     t.hold = lim < 0.5 ? (t.hold || 0) + dt : 0;
     if (
       t.hold > 5 &&
@@ -311,6 +362,7 @@ export class Traffic {
       t.go -= dt;
       lim = 4;
     }
+    // a stop of six seconds every 260 metres
     t.next = (t.next ?? 60) - t.sp * dt;
     if (t.next < 0) {
       t.stop = 6;
@@ -322,6 +374,7 @@ export class Traffic {
     }
     t.sp += THREE.MathUtils.clamp(lim - t.sp, -4 * dt, 1.1 * dt);
     t.s += t.sp * dt * t.dir;
+    // ---- end of the track: go on to one that starts here and leads on, or turn back
     if (t.s < 0 || t.s > t.w.l) {
       const e = t.s < 0 ? t.w.p[0] : t.w.p.at(-1);
       let best = null,
@@ -351,6 +404,7 @@ export class Traffic {
         t.trail.length = 0;
       }
     }
+    // ---- where the front is now
     const w = t.w;
     let i = 1;
     while (i < w.s.length - 1 && w.s[i] < t.s) i++;
@@ -366,6 +420,7 @@ export class Traffic {
     const hx = (w.p[i][0] - w.p[i - 1][0]) * t.dir,
       hz = (w.p[i][1] - w.p[i - 1][1]) * t.dir,
       hl = Math.hypot(hx, hz) || 1;
+    // back(d): the point d metres behind the front, along the way it came
     const back = d => {
       let px = x,
         pz = z,
@@ -386,6 +441,7 @@ export class Traffic {
         ll = Math.hypot(lx, lz) || 1;
       return [px + (lx / ll) * r, pz + (lz / ll) * r];
     };
+    // ---- each car sits between its front and rear wheels, 6 m apart. The cars are 9.1 m apart
     t.cars.forEach((c, k) => {
       const a = back(k * 9.1 + 0.01),
         b = back(k * 9.1 + 6);

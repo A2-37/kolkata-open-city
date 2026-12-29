@@ -1,4 +1,16 @@
 // The places people came for. All modelled here from boxes, lathes and arches.
+//
+// Exports: buildLandmarks() makes them all once, landLights() runs their lamps every frame,
+// Kit is the building set for models, stone() makes a weathered material, durga() makes the goddess,
+// L holds positions, groups and materials that other files use.
+//
+// A model is built round its own middle and Kit.build() puts it into the world. Lengths are metres, angles radians.
+// In the world x runs east and z south; fromLL() turns latitude and longitude into x, z.
+// The buildings in historic.js use the same Kit.
+//
+// Short names: K, t, p, c, Q = kits, m = the main material of a model, ry or vr = heading, V = make a vector,
+// M = the map, BR = Howrah Bridge on the map (a, b ends, c middle, d direction, len length),
+// U = shared shader values, n = night from 0 to 1. In loops a, b, s run over -1 and 1 for the two sides.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { M, BR, fromLL, inWater, inside, nearRoad } from './geo.js';
@@ -6,8 +18,20 @@ import { U } from './env.js';
 import { patch } from './city.js';
 import { cv, tex } from './textures.js';
 import { buildHistoric, historicLights, setNight, raise, pane, into } from './historic.js';
+/**
+ * Shared landmark objects. howrah, victoria, durga, gates: 3D objects. minar, princep, setu, station: [x, z].
+ * pandal: { x, z, ry heading, front and in: [x, z] outside and inside the gate, road: nearRoad() result }.
+ * bulb, flood, glowIn, cloth, hwin: materials that landLights() makes brighter at night.
+ */
 export const L = {};
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+/**
+ * Stone, plaster or painted steel with dirt, optional blocks and optional floodlighting.
+ * @param {number} col colour
+ * @param {object} o r: roughness, m: metalness, d: draw both sides, g: brightness of dirty patches (1 = clean),
+ * c: height of a course of blocks in metres, j: brightness of the joints between blocks,
+ * up: 'r,g,b' colour of the floodlights as shader text, h: how high up the floodlight reaches, roughly
+ */
 export function stone(col, o = {}) {
   const m = new THREE.MeshStandardMaterial({
     color: col,
@@ -63,22 +87,28 @@ export function stone(col, o = {}) {
     'st' + JSON.stringify([o.g, o.c, o.up, o.h, o.j]),
   );
 }
+/** Collects shapes by material, then builds one mesh per material. All methods but build() can be chained. */
 export class Kit {
   constructor() {
+    // material -> list of geometries
     this.g = new Map();
   }
+  /** Adds geometry g in material m. */
   add(m, g) {
     (this.g.get(m) || this.g.set(m, []).get(m)).push(g.index ? g.toNonIndexed() : g);
     return this;
   }
+  /** Box w (x) by h (y) by d (z). x, z is the middle, y the underside. ry turns it on the spot. */
   box(m, x, y, z, w, h, d, ry = 0) {
     const g = new THREE.BoxGeometry(w, h, d);
     if (ry) g.rotateY(ry);
     return this.add(m, g.translate(x, y + h / 2, z));
   }
+  /** Upright cylinder or cone. y: underside, r0: radius at the bottom, r1: at the top, h: height, n: sides. */
   cyl(m, x, y, z, r0, r1, h, n = 20) {
     return this.add(m, new THREE.CylinderGeometry(r1, r0, h, n).translate(x, y + h / 2, z));
   }
+  /** Dome of radius r and height h standing at y. o.b makes it bulge. */
   dome(m, x, y, z, r, h, o = {}) {
     const p = [],
       n = 18;
@@ -93,6 +123,7 @@ export class Kit {
     }
     return this.add(m, new THREE.LatheGeometry(p, 28).translate(x, y, z));
   }
+  /** Beam from point a to point b, w wide and h thick. */
   bar(m, a, b, w, h = w) {
     const l = a.distanceTo(b),
       g = new THREE.BoxGeometry(w, h, l);
@@ -101,6 +132,7 @@ export class Kit {
     g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
     return this.add(m, g);
   }
+  /** Solid arched slab, w wide, h high, d thick. k: rise of the arch as a part of its width. */
   arch(m, x, y, z, w, h, d, ry, k = 0.5) {
     const s = new THREE.Shape(),
       r = w / 2;
@@ -113,6 +145,7 @@ export class Kit {
     g.rotateY(ry);
     return this.add(m, g.translate(x, y, z));
   }
+  /** Wall W by H with an arched opening w by h in the middle, d thick. */
   wallArch(m, x, y, z, W, H, w, h, d, ry, k = 0.5) {
     const s = new THREE.Shape();
     s.moveTo(-W / 2, 0);
@@ -128,9 +161,11 @@ export class Kit {
     g.rotateY(ry);
     return this.add(m, g.translate(x, y, z));
   }
+  /** Makes the meshes and puts them at x, y, z, turned by ry. Returns the group. */
   build(scene, x = 0, y = 0, z = 0, ry = 0, far = 0) {
     const G = new THREE.Group();
     for (const [m, a] of this.g) {
+      // merging needs the same attributes everywhere, so drop the extra ones
       const g = mergeGeometries(
         a.map(q => {
           for (const k of Object.keys(q.attributes))
@@ -149,7 +184,9 @@ export class Kit {
     return G;
   }
 }
+// every block() so far
 L.blocks = [];
+/** Collision walls around a rectangle w by d at x, z, turned by ry. */
 const block = (x, z, w, d, ry) => {
   L.blocks.push([x, z, w, d, ry]);
   const c = Math.cos(ry),
@@ -165,16 +202,21 @@ const block = (x, z, w, d, ry) => {
     M.wall(q[0], q[1], r[0], r[1]);
   });
 };
+// ---- materials used by several landmarks
 const dark = new THREE.MeshStandardMaterial({ color: 0x14181a, roughness: 0.35 }),
   gold = new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.85, roughness: 0.3 }),
+  // eslint-disable-next-line no-unused-vars -- making a material uses up an id, which can change drawing order
   warm = new THREE.MeshStandardMaterial({ color: 0x2a2018, emissive: 0xffa94d, emissiveIntensity: 0 });
 const steelWarm = () => stone(0xb4bdc2, { r: 0.55, m: 0.35, g: 0.62, up: '1.5,.55,1.35', h: 140 });
+/** Howrah Bridge, from the river's east bank to the west. u: metres along it from the middle, z: across it. */
 function howrah(scene) {
+  // Y: height where the steelwork starts, half: middle to main tower, W: middle to each truss
   const K = new Kit(),
     s = steelWarm(),
     Y = 9,
     half = BR.len / 2 - 18,
     W = 12.4;
+  // height of the upper edge of the truss at u; the outer 99 m on each side are the anchor arms
   const top = u => {
     const a = Math.abs(u);
     if (a <= half) {
@@ -186,6 +228,7 @@ function howrah(scene) {
     const t = (a - half) / 99;
     return Y + 82 - (82 - 8) * Math.pow(t, 0.8);
   };
+  // height of its lower edge
   const bot = u => {
     const a = Math.abs(u);
     if (a <= half) {
@@ -194,6 +237,7 @@ function howrah(scene) {
     }
     return Y - 2 - ((a - half) / 99) * 3;
   };
+  // places of the uprights
   const N = [];
   const step = half / 19;
   for (let i = -19; i <= 19; i++) N.push(i * step);
@@ -201,11 +245,13 @@ function howrah(scene) {
     N.push(half + (k * 99) / 8);
     N.unshift(-half - (k * 99) / 8);
   }
+  // ---- the two trusses
   for (const z of [-W, W]) {
     for (let i = 0; i < N.length; i++) {
       const u = N[i],
         t = top(u),
         b = bot(u),
+        // the uprights at the main towers are much thicker
         tw = Math.abs(Math.abs(u) - half) < 1;
       K.bar(s, V(u, b, z), V(u, t, z), tw ? 3 : 1.1, tw ? 2.4 : 1);
       if (!i) continue;
@@ -216,6 +262,7 @@ function howrah(scene) {
       K.bar(s, V(p, pb, z), V(u, b, z), 1.5, 1.7);
       const out = Math.abs(u) > Math.abs(p),
         mid = (a, b2) => (a + b2) / 2;
+      // tall panels are braced in a K shape, low ones with one diagonal
       if (Math.max(t - b, pt - pb) > 30) {
         const hi = out ? [u, t, b] : [p, pt, pb],
           lo = out ? [p, pt, pb] : [u, t, b];
@@ -226,6 +273,7 @@ function howrah(scene) {
       } else out ? K.bar(s, V(p, pt, z), V(u, b, z), 0.9) : K.bar(s, V(p, pb, z), V(u, t, z), 0.9);
     }
   }
+  // ---- beams between the trusses, crosses in the towers, hangers down to the deck
   for (let i = 0; i < N.length; i++) {
     const u = N[i],
       t = top(u);
@@ -244,6 +292,7 @@ function howrah(scene) {
     else K.bar(s, V(u, cl, -W), V(u, cl, W), 0.7, 1);
     for (const z of [-W, W]) if (Math.abs(u) <= half) K.bar(s, V(u, 0, z), V(u, bot(u), z), 0.35);
   }
+  // ---- railings, deck, piers
   const rail = stone(0x7d8a90, { r: 0.6, m: 0.3 });
   for (const z of [-11.8, 11.8]) {
     K.bar(rail, V(-BR.len / 2 - 14, 1.15, z), V(BR.len / 2 + 14, 1.15, z), 0.1);
@@ -256,7 +305,7 @@ function howrah(scene) {
     for (const z of [-W, W]) {
       K.box(con, u, -7, z, 11, 7.2, 8);
     }
-  // lights along the chord
+  // ---- lights along the chord
   const bl = [];
   for (let i = 1; i < N.length; i++)
     for (let k = 0; k < 5; k++) {
@@ -276,7 +325,9 @@ function howrah(scene) {
   g.add(im);
   L.howrah = g;
 }
+/** Victoria Memorial with its garden. */
 function victoria(scene) {
+  // at(a, b): from metres in the building's own axes to world [x, z]
   const x = -868.5,
     z = 2175.5,
     vr = -0.178,
@@ -284,6 +335,7 @@ function victoria(scene) {
     vs = Math.sin(vr),
     at = (a, b) => [x + a * vc + b * vs, z - a * vs + b * vc],
     K = new Kit(),
+    // m: white marble, base: steps, br: bronze, wl: walls, sh: shaded recesses
     m = stone(0xf8f5ee, { r: 0.45, g: 0.88, c: 0.62, j: 0.95, up: '.95,.74,.46', h: 75 }),
     base = stone(0xe2dccf, { c: 0.7, g: 0.75, j: 0.85 }),
     br = new THREE.MeshStandardMaterial({ color: 0x4d5f55, metalness: 0.55, roughness: 0.45 }),
@@ -291,11 +343,12 @@ function victoria(scene) {
     PI = Math.PI,
     wl = stone(0xeeeae2, { r: 0.5, g: 0.84, c: 0.62, j: 0.92, up: '1.05,.8,.48', h: 75 }),
     sh = stone(0xb3a893, { g: 0.8, c: 0.62, j: 0.8, up: '1.3,.8,.4', h: 60 });
+  // ---- platform and steps
   K.box(base, 0, 0, 0, 114, 1.4, 84);
   K.box(base, 0, 0, 0, 117, 0.7, 87);
   for (const b of [-1, 1])
     for (let i = 0; i < 5; i++) K.box(base, 0, 0, b * (42.2 + i * 0.5), 22, 1.4 - i * 0.28, 0.6);
-  // galleries, on the surveyed outline
+  // ---- galleries, on the surveyed outline
   const plan = [
     [-44.8, -27],
     [44.8, -27],
@@ -327,7 +380,7 @@ function victoria(scene) {
   const G = new Kit();
   raise(G, ringOf(plan), W);
   G.build(scene);
-  // four corner towers
+  // ---- four corner towers
   for (const a of [-1, 1])
     for (const b of [-31.4, 30.4]) {
       const t = new Kit(),
@@ -378,14 +431,13 @@ function victoria(scene) {
       t.cyl(m, 0, 38.2, 0, 0.12, 0.03, 1.8, 6);
       into(K, t, a * 47.3, y - 1.4, b, 0);
     }
-  // the great arched portals, north and south
+  // ---- the great arched portals, north and south
   for (const [b, r] of [
     [-1, PI],
     [1, 0],
   ]) {
     const p = new Kit(),
-      z0 = b < 0 ? 27.6 : 33.2,
-      o = b < 0 ? 0 : -1;
+      z0 = b < 0 ? 27.6 : 33.2;
     p.wallArch(m, 0, 1.4, z0 + 6.6, 14.6, 22.4, 8.8, 15, 13.2, 0);
     p.box(sh, 0, 1.4, z0 - 0.5, 9.2, 16, 1);
     for (const a of [-1, 1]) {
@@ -406,13 +458,14 @@ function victoria(scene) {
       p.box(m, a * 9.9, 17.5, z0 + 10.3, 5.9, 0.6, 1.2);
       win(p, m, a * 9.9, 3.8, z0 + 10, 1.9, 3.6, 0, 1);
       win(p, m, a * 9.9, 11, z0 + 10, 1.9, 4.4, 0.5, 1);
-      // ribs and coffers of the vault, pilasters of the arch
+      // arch: pilasters, statues and corner blocks
       p.box(m, a * 5.9, 1.4, z0 + 13.3, 2.2, 15.4, 0.6);
       p.box(m, a * 5.9, 9.6, z0 + 13.4, 2.4, 0.7, 0.9);
       stat(p, m, a * 6.1, 24.8, z0 + 11.4, 1.15);
       stat(p, m, a * 11.6, 20.2, z0 + 8.6, 0.8);
       into(p, tomb(m), a * 9.8, 20.2, z0 + 4.5, 0);
     }
+    // ribs and coffers of the vault
     for (const d of [2.4, 5.4, 8.4, 11.4])
       for (let i = 0; i < 12; i++) {
         const u = (i / 12) * PI,
@@ -424,6 +477,7 @@ function victoria(scene) {
       const u = (i / 8) * PI;
       p.box(m, Math.cos(u) * 4.3, 12 + Math.sin(u) * 4.3 - 0.1, z0 + 6.6, 0.22, 0.22, 12.6);
     }
+    // stones round the arch
     for (let i = 0; i < 14; i++) {
       const u = (i / 14) * PI,
         v = ((i + 1) / 14) * PI,
@@ -431,6 +485,7 @@ function victoria(scene) {
       p.bar(m, P(u), P(v), 0.5, 0.8);
     }
     p.box(m, 0, 16.3, z0 + 13.6, 1.3, 1.9, 0.9);
+    // doors and windows at the back of the porch
     for (const u of [-2.9, 0, 2.9]) {
       p.add(m, arc(u ? 2 : 2.5, u ? 5 : 6.2).translate(u, 1.4, z0 + 0.04));
       p.add(dark, arc(u ? 1.6 : 2, u ? 4.7 : 5.8).translate(u, 1.4, z0 + 0.08));
@@ -457,7 +512,7 @@ function victoria(scene) {
     for (let i = -5; i <= 5; i++) p.box(m, i * 1.2, 19.9, z0 + 13.3, 0.75, 2.4, 0.25);
     into(K, p, 0, 0, 0, r);
   }
-  // curved colonnades in the bays to the east and west
+  // ---- curved colonnades in the bays to the east and west
   for (const a of [-1, 1]) {
     const c = new Kit(),
       R = 20.5,
@@ -465,6 +520,7 @@ function victoria(scene) {
       cx = 33.9,
       A = Math.asin(h / R),
       n = 17;
+    // ring segment between radius r0 and r1, from height h0 to h1
     const wedge = (r0, r1, h0, h1, mt = m) => {
       const s = new THREE.Shape();
       s.absarc(0, 0, r1, -A, A, false);
@@ -483,8 +539,8 @@ function victoria(scene) {
     wedge(R - 0.2, R + 0.2, 13.1, 13.4);
     for (let i = 0; i < n; i++) {
       const t = -A * 0.96 + (i / (n - 1)) * A * 1.92,
-        X = cx + Math.cos(t),
-        Z = Math.sin(t);
+        // eslint-disable-next-line no-unused-vars -- not used, safe to remove
+        X = cx + Math.cos(t);
       c.cyl(m, cx + Math.cos(t) * R, 2.2, Math.sin(t) * R - 0.2, 0.55, 0.46, 7.8, 14);
       c.cyl(m, cx + Math.cos(t) * (R - 2.6), 2.2, Math.sin(t) * (R - 2.6) - 0.2, 0.5, 0.42, 7.8, 10);
       c.box(m, cx + Math.cos(t) * R, 9.5, Math.sin(t) * R - 0.2, 1.3, 0.5, 1.3, -t);
@@ -502,7 +558,7 @@ function victoria(scene) {
     }
     into(K, c, 0, 0, 0, a < 0 ? PI : 0);
   }
-  // drum, ringed with columns, and four small cupolas about it
+  // ---- drum, ringed with columns, and four small cupolas about it
   K.box(m, 0, y + 14, 0.5, 30, 5, 27);
   K.box(m, 0, y + 19, 0.5, 28, 0.6, 25.6);
   K.cyl(m, 0, y + 17, 0, 13.2, 13.2, 5, 40);
@@ -529,6 +585,7 @@ function victoria(scene) {
   K.cyl(m, 0, y + 33, 0, 12.5, 12.8, 1.2, 40);
   K.cyl(m, 0, y + 34.2, 0, 11.4, 11.2, 1.7, 40);
   K.cyl(m, 0, y + 35.9, 0, 10.9, 10.7, 1, 40);
+  // ---- main dome with its ribs
   K.dome(m, 0, y + 36.9, 0, 10.4, 11.1);
   for (let i = 0; i < 24; i++) {
     const t = (i / 24) * 2 * PI;
@@ -544,6 +601,7 @@ function victoria(scene) {
       K.bar(m, P(q), P(q2), 0.3, 0.2);
     }
   }
+  // ---- the four cupolas
   for (const a of [-1, 1])
     for (const b of [-1, 1]) {
       const X = a * 14.6,
@@ -559,6 +617,7 @@ function victoria(scene) {
       K.dome(m, X, y + 24.8, Z, 2.6, 2.9, { b: 0.05 });
       K.cyl(m, X, y + 27.6, Z, 0.35, 0.12, 1.5, 8);
     }
+  // ---- lantern on top, with the bronze winged figure
   K.cyl(m, 0, y + 47.6, 0, 2.8, 2.6, 1, 16);
   for (let i = 0; i < 8; i++) {
     const t = (i / 8) * 6.283;
@@ -574,7 +633,8 @@ function victoria(scene) {
   const g = K.build(scene, x, 0, z, vr);
   block(x, z, 115, 85, vr);
   block(...at(0, 42.4), 26, 3.4, vr);
-  block(...at(0, 43.8), 15, 5.6, vr); // the Queen, pools, paths, hedges
+  block(...at(0, 43.8), 15, 5.6, vr);
+  // ---- the Queen's statue
   const q0 = at(0, -74),
     Q = new Kit();
   Q.box(m, 0, 0, 0, 7, 0.5, 7);
@@ -588,6 +648,7 @@ function victoria(scene) {
   Q.cyl(br, 0, 8.4, 0.05, 0.26, 0.32, 0.3, 8);
   Q.build(scene, q0[0], 0, q0[1], vr + PI);
   block(q0[0], q0[1], 7, 7, vr);
+  // ---- pools with hedges
   const pool = new THREE.MeshStandardMaterial({ color: 0x7d9aa0, roughness: 0.16, metalness: 0.25 }),
     lf = stone(0x4d7a34, { g: 0.6 });
   for (const [a, b, w, d] of [
@@ -612,6 +673,7 @@ function victoria(scene) {
     e.build(scene, q[0], 0, q[1], vr);
     block(q[0], q[1], w + 1.6, d + 1.6, vr);
   }
+  // ---- paths
   const pa = stone(0xc08d70, { g: 0.85 });
   const pth = (a, b, w, d) => {
     const p = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, d), pa),
@@ -627,12 +689,15 @@ function victoria(scene) {
   pth(0, 50, 120, 9);
   L.victoria = g;
 }
+/** The outline p, a list of [x, z], in the order that raise() needs. May reverse p itself. */
 const ringOf = p => {
   let A = 0;
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) A += p[j][0] * p[i][1] - p[i][0] * p[j][1];
   return A < 0 ? p.reverse() : p;
 };
+/** Flat round-topped shape w by h. */
 const arc = (w, h) => pane(w, h, 0.5);
+/** Window with frame, bars and sill on a wall that faces +z. x: middle, y: sill, r: rise of the arch, ped: ledge above. */
 const win = (k, m, x, y, z, w, h, r, ped) => {
   k.add(m, pane(w + 0.7, h + 0.4, r).translate(x, y - 0.05, z + 0.04));
   k.add(dark, pane(w, h, r).translate(x, y, z + 0.09));
@@ -641,22 +706,26 @@ const win = (k, m, x, y, z, w, h, r, ped) => {
   k.box(m, x, y - 0.25, z + 0.16, w + 0.9, 0.25, 0.42);
   if (ped) k.box(m, x, y + h + 0.4, z + 0.2, w + 1.3, 0.32, 0.6);
 };
+/** Simple standing statue. s: size. */
 const stat = (k, m, x, y, z, s) => {
   k.cyl(m, x, y, z, 0.72 * s, 0.38 * s, 1.9 * s, 8);
   k.cyl(m, x, y + 1.8 * s, z, 0.46 * s, 0.34 * s, 0.85 * s, 8);
   k.add(m, new THREE.SphereGeometry(0.29 * s, 8, 6).translate(x, y + 2.95 * s, z));
 };
+/** Square block with a short drum on it, for the roofs of the portals. */
 const tomb = m => {
   const k = new Kit();
   k.box(m, 0, 0, 0, 3.4, 1.1, 3.4);
   k.cyl(m, 0, 1.1, 0, 1.2, 0.9, 1.4, 8);
   return k;
 };
+/** Shaheed Minar, the tall white column on the Maidan. */
 function minar(scene) {
   const [x, z] = fromLL(22.5628, 88.3492),
     K = new Kit(),
     m = stone(0xf4f1e8, { g: 0.66, up: '.9,.7,.45', h: 60 }),
     t = stone(0xdcd7c8, { g: 0.7 });
+  // ---- base
   K.box(t, 0, 0, 0, 13, 0.6, 13);
   K.box(t, 0, 0.6, 0, 11.4, 0.6, 11.4);
   K.add(
@@ -687,6 +756,7 @@ function minar(scene) {
       .rotateY(i * 1.5708);
     K.add(t, g);
   }
+  // ---- fluted shaft, two balconies, dome
   K.cyl(m, 0, 11.3, 0, 2.9, 2.7, 0.8, 28);
   K.cyl(m, 0, 12.1, 0, 2.5, 1.85, 24.4, 28);
   for (let i = 0; i < 18; i++) {
@@ -726,11 +796,13 @@ function minar(scene) {
   block(x, z, 11, 11, 0);
   L.minar = [x, z];
 }
+/** Eden Gardens, the cricket stadium. */
 function eden(scene) {
   const [x, z] = fromLL(22.5646, 88.3433),
     K = new Kit(),
     c = stone(0xcfcabf, { g: 0.6, r: 0.8 }),
     st = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
+  // ---- two tiers of seats in blocks of colour. r0, h0: lower edge, r1, h1: upper edge
   const P = [],
     N = [],
     C = [];
@@ -759,6 +831,7 @@ function eden(scene) {
         C.push(k.r, k.g, k.b);
       }
     }
+    // ---- pillars, roof beams and outer walls
     const am = (a + b) / 2,
       rx = Math.cos(am),
       rz = Math.sin(am) * 1.04;
@@ -776,12 +849,14 @@ function eden(scene) {
   g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
   const me = new THREE.Mesh(g, st);
   me.receiveShadow = true;
+  // ---- roof
   const rf = new THREE.Mesh(
     new THREE.RingGeometry(88, 115, 72, 1).rotateX(-Math.PI / 2).scale(1, 1, 1.04),
     new THREE.MeshStandardMaterial({ color: 0x9aa1a3, roughness: 0.5, side: THREE.DoubleSide }),
   );
   rf.position.y = 30.5;
   rf.castShadow = true;
+  // ---- floodlight masts
   for (const t of [0.6, 2.2, 3.75, 5.3]) {
     const X = Math.cos(t) * 124,
       Z = Math.sin(t) * 128;
@@ -798,6 +873,7 @@ function eden(scene) {
   G.add(me, rf);
   G.add(L.eden);
 }
+/** Princep Ghat, the white colonnade by the river. */
 function princep(scene) {
   const [x, z] = fromLL(22.5565, 88.3312),
     K = new Kit(),
@@ -805,6 +881,7 @@ function princep(scene) {
     w = stone(0x7a4a32, { g: 0.8 }),
     ry = 1.05;
   K.box(m, 0, 0, 0, 46, 0.9, 15);
+  // ---- columns, two rows on each long side, and the walls at the ends
   for (const b of [-1, 1]) {
     for (let i = 0; i < 9; i++)
       for (const o of [6, 3.4]) {
@@ -820,6 +897,7 @@ function princep(scene) {
       K.box(m, s * 19.4, 8.2, b * 6.75, 5, 0.35, 0.4);
     }
   }
+  // ---- end blocks
   for (const s of [-1, 1]) {
     K.box(m, s * 22.5, 0.9, 0, 0.9, 10.6, 13.2);
     K.arch(dark, s * 22.98, 0.9, 0, 3.6, 7.6, 0.1, 1.5708);
@@ -830,6 +908,7 @@ function princep(scene) {
     K.box(m, s * 19.4, 12.8, 0, 7, 1.5, 13);
     for (const b of [-1, 1]) K.box(m, s * 22.4, 14.3, b * 5.8, 1.3, 0.9, 1.3);
   }
+  // ---- ceiling and roof
   K.box(w, 0, 9.7, 0, 32, 0.3, 13);
   K.box(m, 0, 10, 0, 32, 1.6, 13.4);
   K.box(m, 0, 11.6, 0, 32.4, 0.5, 14);
@@ -839,13 +918,16 @@ function princep(scene) {
   for (const s of [-1, 1]) block(x + Math.cos(ry) * 19.4 * s, z - Math.sin(ry) * 19.4 * s, 7, 13.4, ry);
   L.princep = [x, z];
 }
+/** Vidyasagar Setu, the cable-stayed bridge down the river. For the view only: nobody can drive on it. */
 function setu(scene) {
   const K = new Kit(),
     m = stone(0xd6d2c6, { g: 0.7, up: '.5,.7,1.2', h: 130 }),
     cb = stone(0xe8d9a0, { r: 0.4, up: '1.1,.8,.4', h: 200 });
+  // len: metres between the pylons. D: height of the deck
   const len = 457,
     ry = 0.22;
   const D = 31;
+  // ---- pylons and cables
   for (const u of [-len / 2, len / 2]) {
     for (const z of [-15, 15]) {
       K.bar(m, V(u, -6, z * 1.15), V(u, 122, z * 0.8), 4.2, 5);
@@ -858,6 +940,7 @@ function setu(scene) {
         for (const z of [-14.5, 14.5])
           K.bar(cb, V(u, 118 - i * 2.6, z * 0.83), V(u + s * i * (len / 2 / 13.4), D + 1, z), 0.24);
   }
+  // ---- deck and the piers under the approaches
   K.box(m, 0, D - 2, 0, len + 366, 2.2, 31);
   for (const z of [-15.2, 15.2]) K.box(m, 0, D, z, len + 366, 1.1, 0.4);
   for (let k = 1; k < 4; k++) for (const s of [-1, 1]) K.box(m, s * (len / 2 + k * 55), -6, 0, 3, D + 4, 22);
@@ -865,11 +948,13 @@ function setu(scene) {
   K.build(scene, x, 0, z, ry);
   L.setu = [x, z];
 }
+/** Notes where Howrah station is. Models nothing. */
 function towers() {
   const p = fromLL(22.5838, 88.3427);
   L.station = [p[0] + 16, p[1]];
 }
-// ---------- the pandal and the goddess
+// ---- the pandal and the goddess
+/** The Durga idol: the goddess, four figures beside her, the lion and the demon. Returns a group, about 6.5 m tall. */
 export function durga() {
   const K = new Kit(),
     skin = new THREE.MeshStandardMaterial({ color: 0xf0b24a, roughness: 0.45 }),
@@ -878,7 +963,7 @@ export function durga() {
     wh = new THREE.MeshStandardMaterial({ color: 0xf6f0e2, roughness: 0.7 }),
     grn = new THREE.MeshStandardMaterial({ color: 0x3f7a44, roughness: 0.6 }),
     ln = new THREE.MeshStandardMaterial({ color: 0xe8d8b0, roughness: 0.7 });
-  // chalchitra, the painted arch behind
+  // ---- chalchitra, the painted arch behind
   const [c, g] = cv(1024, 768);
   g.fillStyle = '#7d0f22';
   g.fillRect(0, 0, 1024, 768);
@@ -919,6 +1004,7 @@ export function durga() {
       new THREE.SphereGeometry(0.17, 8, 6).translate(-Math.cos(a) * 4.6, 2.2 + Math.sin(a) * 4.3, -0.85),
     );
   }
+  /** One figure at x, y, z. k: size, sari: material of the clothes, arms: how many, face: skin material. */
   const fig = (x, y, z, k, sari, arms, face = skin) => {
     const T = (m, g) => K.add(m, g.scale(k, k, k).translate(x, y, z));
     T(sari, new THREE.CylinderGeometry(0.24, 0.52, 1.5, 18).translate(0, 0.75, 0));
@@ -944,6 +1030,7 @@ export function durga() {
         new THREE.SphereGeometry(0.05, 6, 5).translate(Math.sin(a) * 0.42, 2.7 + Math.cos(a) * 0.42, -0.05),
       );
     }
+    // arms, left and right in turn. With more than two they fan out and hold things.
     for (let i = 0; i < arms; i++) {
       const s2 = i % 2 ? 1 : -1,
         j = i >> 1,
@@ -951,6 +1038,7 @@ export function durga() {
         L1 = 0.55,
         e = V(s2 * (0.28 + Math.cos(a) * L1), 1.95 + Math.sin(a) * L1, 0.1),
         h = V(e.x + s2 * Math.cos(a + 0.45) * 0.5, e.y + Math.sin(a + 0.45) * 0.5, 0.3);
+      // upper or lower arm from p to q, r thick
       const b = (p, q, r) => {
         const l = p.distanceTo(q),
           g2 = new THREE.CylinderGeometry(r * 0.8, r, l, 8)
@@ -974,12 +1062,15 @@ export function durga() {
         );
       }
     }
+    // the spear
     if (arms > 2) T(gold, b2(V(-0.3, 3.3, 0.4), V(1.0, 0.35, 1.05), 0.028));
   };
+  // thin rod from p to q
   const b2 = (p, q, r) =>
     new THREE.CylinderGeometry(r, r, p.distanceTo(q), 6)
       .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), q.clone().sub(p).normalize()))
       .translate((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2);
+  // ---- the platform and the five figures
   K.box(red, 0, 0, 0, 9.6, 0.7, 2.6);
   K.box(gold, 0, 0.6, 1.32, 9.6, 0.12, 0.06);
   K.box(gold, 0, 0.06, 1.32, 9.6, 0.12, 0.06);
@@ -996,7 +1087,7 @@ export function durga() {
     2,
     new THREE.MeshStandardMaterial({ color: 0xe8a39a, roughness: 0.5 }),
   );
-  // ganesh's trunk, the lion, the buffalo demon
+  // ---- Ganesh's trunk and ears, the lion, the buffalo demon
   const pk = new THREE.MeshStandardMaterial({ color: 0xe8a39a, roughness: 0.5 });
   for (let i = 0; i < 7; i++)
     K.add(
@@ -1026,13 +1117,15 @@ export function durga() {
   K.add(grn, b2(V(1.2, 1.4, 1.1), V(1.75, 1.9, 1.2), 0.07));
   K.add(blk, new THREE.SphereGeometry(0.36, 10, 8).scale(1.5, 0.7, 0.8).translate(1.7, 0.98, 0.8));
   const G = new THREE.Group();
-  const m = K.build(G);
+  K.build(G);
   G.add(back);
   G.traverse(o => (o.castShadow = true));
   return G;
 }
+/** The festival pandal at College Square: a temple of cloth and bamboo with the idol inside, and lights in the street. */
 function pandal(scene) {
   const [tx, tz] = fromLL(22.5745, 88.3648);
+  // ---- look for open ground beside a road, in growing circles round the wished place
   let best = null;
   for (let r = 0; r < 160 && !best; r += 5)
     for (let a = 0; a < 6.28; a += 0.25) {
@@ -1043,6 +1136,7 @@ function pandal(scene) {
       const fx = (q.x - x) / q.d,
         fz = (q.z - z) / q.d;
       let ok = 1;
+      // all of the floor must be free of water and buildings
       for (let u = -12; u <= 12 && ok; u += 4)
         for (let v = -10; v <= 12 && ok; v += 4) {
           const X = x + fz * u + fx * v,
@@ -1060,6 +1154,7 @@ function pandal(scene) {
   }
   const { x, z, fx, fz } = best,
     ry = Math.atan2(fx, fz);
+  // ---- the printed cloth
   const K = new Kit();
   const [c, g] = cv(512);
   g.fillStyle = '#c23a1e';
@@ -1095,7 +1190,7 @@ function pandal(scene) {
   L.cloth = cl;
   const iv = stone(0xf1e2bd, { g: 0.85, up: '1.1,.62,.26', h: 40 }),
     tr = stone(0xb8492c, { g: 0.8, up: '1.1,.5,.2', h: 40 });
-  // terracotta temple front, five spires
+  // ---- terracotta temple front, five spires
   K.box(iv, 0, 0, 0, 22, 1, 20);
   for (const s of [-1, 1]) {
     K.box(cl, s * 9.6, 1, 0, 1, 9, 18);
@@ -1106,6 +1201,7 @@ function pandal(scene) {
   K.box(tr, 0, 8.6, 9, 9.6, 2, 1.4);
   K.wallArch(iv, 0, 1, 9.9, 9.8, 8.4, 6.6, 6.6, 0.5, 0, 0.4);
   for (let i = 0; i < 3; i++) K.box(i % 2 ? tr : iv, 0, 10 + i * 0.7, 0, 23 - i * 1.4, 0.7, 21 - i * 1.4);
+  // one spire at a, b standing at height y. k: size
   const sp = (a, b, y, k) => {
     K.box(tr, a, y, b, 4.4 * k, 4 * k, 4.4 * k);
     for (let q = 0; q < 4; q++)
@@ -1136,10 +1232,12 @@ function pandal(scene) {
   sp(0, 0, 12, 1.5);
   for (const a of [-1, 1]) for (const b of [-1, 1]) sp(a * 8, b * 7, 12, 0.72);
   const G = K.build(scene, x, 0, z, ry);
+  // ---- the idol, collision walls, lamp inside
   const d = durga();
   d.position.set(0, 1, -6);
   G.add(d);
   L.durga = d;
+  // from the pandal's own axes to world [x, z]
   const W = (lx, lz) => [
     x + Math.cos(ry) * lx + Math.sin(ry) * lz,
     z - Math.sin(ry) * lx + Math.cos(ry) * lz,
@@ -1158,8 +1256,8 @@ function pandal(scene) {
   pl.position.set(0, 6.5, 2);
   G.add(pl);
   L.pandalLight = pl;
-  // light gates over the street
   L.pandal = { x, z, ry, front: W(0, 17), in: W(0, 2), road: best.road };
+  // ---- bulbs: arches over the street, then outlines of the temple. dots: [x, y, z, hue]
   const dots = [];
   const q = best.road,
     H = [q.hx, q.hz];
@@ -1190,6 +1288,7 @@ function pandal(scene) {
   }
   const c1 = Math.cos(ry),
     s1 = Math.sin(ry);
+  // the same in the pandal's own axes
   const loc = (a, y, b, h) => dots.push([x + c1 * a + s1 * b, y, z - s1 * a + c1 * b, h]);
   for (let i = 0; i < 120; i++) {
     const u = (i / 119) * 23 - 11.5;
@@ -1226,11 +1325,12 @@ function pandal(scene) {
   bm.frustumCulled = false;
   scene.add(bm);
   L.gates = bm;
-  // crowd rails
 }
+/** Flyovers from the map: decks with ramps, side walls and pillars. */
 function flyovers(scene) {
   const con = stone(0xb3aea3, { g: 0.6 }),
     K = new Kit();
+  // how many flyover pieces meet at each end point; a piece that ends alone comes down to the street
   const ends = new Map(),
     key = p => p.map(v => v.toFixed(1)).join();
   for (const e of M.elev)
@@ -1239,9 +1339,11 @@ function flyovers(scene) {
       ends.set(k, (ends.get(k) || 0) + 1);
     }
   for (const e of M.elev) {
+    // the Setu is modelled above
     if (/setu|Hooghly/i.test(e.n)) continue;
     const p = [];
     for (let i = 0; i < e.p.length; i += 2) p.push([e.p[i], e.p[i + 1]]);
+    // s: metres from the start to each point, L0: whole length
     let L0 = 0;
     const s = [0];
     for (let i = 1; i < p.length; i++)
@@ -1249,6 +1351,7 @@ function flyovers(scene) {
     if (L0 < 70 || p[0][0] < -1500) continue;
     const a = ends.get(key(p[0])) < 2,
       b = ends.get(key(p.at(-1))) < 2;
+    // deck height at q metres from the start: 7.4 m, with ramps of 110 m
     const h = q => {
       let y = 7.4;
       if (a) y = Math.min(y, 7.4 * THREE.MathUtils.smoothstep(q, 0, 110));
@@ -1280,6 +1383,7 @@ function flyovers(scene) {
           const o = V(nx * t, 0.9, nz * t);
           K.bar(con, A.clone().add(o), B.clone().add(o), 0.25, 0.9);
         }
+        // low ramps stop cars at the side; high decks stand on pillars, or on a frame if there is a road below
         if (A.y < 4.6)
           for (const t of [-1, 1]) M.wall(A.x + nx * t, A.z + nz * t, B.x + nx * t, B.z + nz * t);
         else if (k % 2 == 0 && A.y > 5.5) {
@@ -1315,6 +1419,7 @@ function flyovers(scene) {
   }
   if (K.g.size) K.build(scene);
 }
+/** Makes all landmarks. Call once, after loadMap() and before buildCity(). */
 export function buildLandmarks(scene) {
   L.bulb = new THREE.MeshBasicMaterial({ color: 0xffffff });
   L.flood = new THREE.MeshBasicMaterial({ color: 0x8899a0, side: 2 });
@@ -1331,8 +1436,10 @@ export function buildLandmarks(scene) {
   pandal(scene);
   flyovers(scene);
 }
+/** Lamps and floodlights follow U.night. Call every frame. */
 export function landLights(puja) {
   const n = U.night.value,
+    // eslint-disable-next-line no-unused-vars -- not used, safe to remove
     t = U.time.value;
   L.bulb.color.setScalar(0.28 + n * 4.2);
   L.gates.material.color.setScalar(0.35 + n * 4);

@@ -1,4 +1,8 @@
 // node tools/feel.mjs : no false kerbs on wide roads, speed breakers thump in the right place, parked cars settle
+//
+// Part of npm test. In the page: C = the taxi, put() places it, n = kerb kicks counted, km = road driven,
+// k = one speed breaker, th = where along the road the car thumped, in metres from the breaker.
+// Short names of the car (vf forward speed, hy, pitch, roll and so on) are explained in src/player.js.
 import { launch, serve, openGame } from './browser.mjs';
 const stop = await serve();
 const b = await launch({ defaultViewport: { width: 320, height: 180 } });
@@ -24,11 +28,12 @@ const r = await p.evaluate(() => {
   C.kick = () => {
     n++;
   };
+  // ---- drive the main roads in the left lane; the car must not feel a kerb there. M.brk is off, so breakers do not count.
   for (const r of M.roads) {
     if (r.c > 1 || r.b) continue;
     const q = r.nd.map(i => [M.nodes[i * 2], M.nodes[i * 2 + 1]]);
     if (!q) continue;
-    let u = (C.off = undefined);
+    C.off = undefined;
     for (let i = 1; i < q.length; i++) {
       const [ax, az] = q[i - 1],
         [bx, bz] = q[i],
@@ -40,7 +45,6 @@ const r = await p.evaluate(() => {
         C.z = az + dz * s - dx * r.w * 0.24;
         C.vf = 0;
         C.vf = 10;
-        const a = C.off;
         C.lb = null;
         const B = M.brk;
         M.brk = null;
@@ -52,6 +56,7 @@ const r = await p.evaluate(() => {
   }
   C.kick = real;
   o.kerbsPerKm = km ? +(n / km).toFixed(2) : 'no points: ' + Object.keys(M.roads[0]);
+  // ---- cross one speed breaker twice; the second time with a stale memory of having touched it
   const k = [...M.brk.values()][20][0];
   let th = [];
   for (let pass = 0; pass < 2; pass++) {
@@ -69,6 +74,7 @@ const r = await p.evaluate(() => {
     }
   }
   o.breakerThumpsAt = th;
+  // ---- let go of a tilted car and see it settle
   C.hy = 0.08;
   C.pitch = -0.06;
   C.roll = 0.05;

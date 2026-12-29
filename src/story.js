@@ -1,5 +1,14 @@
 // Six days, one goddess, one old taxi. Original story and characters.
+// Only words live here: what happens in each mission is in game.js, in the methods m1 to m6.
+//
+// DAYS      the days of the festival
+// LINES     the dialogue. m1 is said at the start of mission 1; m1b, m1c and so on come later in it,
+//           and m3w when you win the race. Each line is [who, what they say]
+// MISSIONS  the six jobs, in order
+// To change what people say, edit the text in LINES. Names must match the cast in game.js.
+/** The day names. MISSIONS points into this list with its day number. */
 export const DAYS = ['Mahalaya', 'Panchami', 'Shashthi', 'Saptami', 'Ashtami', 'Dashami'];
+/** Dialogue, as lists of [speaker, text]. game.js shows them with talk(). */
 export const LINES = {
   m1: [
     ['Haru Kaku', 'You drive like your father. That is not praise.'],
@@ -74,6 +83,12 @@ export const LINES = {
     ],
   ],
 };
+/**
+ * The six missions.
+ * id: the method in game.js and the opening lines above. t, bn: title in English and Bengali.
+ * day: number in DAYS, from 0. h: hour of the day it starts, so 16.2 is just after four.
+ * who: the person to talk to. sum: the line under the title.
+ */
 export const MISSIONS = [
   {
     id: 'm1',
