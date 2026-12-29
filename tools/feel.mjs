@@ -83,6 +83,24 @@ const r = await p.evaluate(() => {
   if (was) g.p.leave();
   for (let i = 0; i < 240; i++) g.update(1 / 60);
   o.parked = [C.hy, C.pitch, C.roll].map(v => +v.toFixed(4));
+  // hit the parked taxi with another car, then use the taxi beside that car
+  try {
+    const r = K.geo.nearRoad(-100, 900, 1);
+    put(r.x, r.z, 0, 0);
+    const other = new C.constructor(K.scene, 'car', r.x - 3.5, r.z, 0);
+    g.cars.push(other);
+    g.p.enter(other);
+    other.vf = 9;
+    const x = C.x;
+    for (let i = 0; i < 90; i++) g.update(1 / 60);
+    o.shoved = +(C.x - x).toFixed(2);
+    g.p.leave();
+    g.p.enter(C);
+    for (let i = 0; i < 30; i++) g.update(1 / 60);
+    o.afterKnock = 'fine';
+  } catch (e) {
+    o.afterKnock = e.message;
+  }
   return o;
 });
 const checks = {
@@ -90,6 +108,8 @@ const checks = {
   'the speed breaker is felt on both passes': r.breakerThumpsAt.length >= 2,
   'it is felt at the breaker': r.breakerThumpsAt.every(u => Math.abs(u) < 4),
   'a parked car settles level': r.parked.every(v => Math.abs(v) < 0.005),
+  'a parked car is pushed when hit': r.shoved > 0.3,
+  'a car that was hit can still be driven': r.afterKnock == 'fine',
   'no errors on the page': !p.errors.length,
 };
 for (const [name, ok] of Object.entries(checks)) console.log(`${ok ? 'pass' : 'FAIL'}  ${name}`);

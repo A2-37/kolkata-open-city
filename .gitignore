@@ -3,3 +3,4 @@ dist
 out-*.jpg
 .vercel
 .env*
+raw

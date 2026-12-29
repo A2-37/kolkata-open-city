@@ -1,4 +1,4 @@
-// node tools/stat.mjs ../raw : counts what is in the downloaded map files
+// node tools/stat.mjs raw : counts what is in the downloaded map files
 import fs from 'fs';
 const d = process.argv[2];
 for (const f of ['roads', 'areas', 'buildings', 'places']) {

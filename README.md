@@ -53,13 +53,13 @@ npm run dev
 
 Then open http://localhost:5178. There are no keys or accounts to set up.
 
-| Command | |
-|---|---|
-| `npm run dev` | The game, reloading as you edit |
-| `npm run build` | The finished site, in `dist`. Any static host can serve it |
-| `npm test` | Plays the controls, a fare, a tram ride and all six missions in a hidden Chrome |
-| `npm run lint` | Checks the code style. `npm run format` fixes it |
-| `npm run data` | Rebuilds the city from newer map data. Run `sh tools/fetch-osm.sh` first |
+| Command         |                                                                                 |
+| --------------- | ------------------------------------------------------------------------------- |
+| `npm run dev`   | The game, reloading as you edit                                                 |
+| `npm run build` | The finished site, in `dist`. Any static host can serve it                      |
+| `npm test`      | Plays the controls, a fare, a tram ride and all six missions in a hidden Chrome |
+| `npm run lint`  | Checks the code style. `npm run format` fixes it                                |
+| `npm run data`  | Rebuilds the city from newer map data. Run `sh tools/fetch-osm.sh` first        |
 
 ## Help build it
 

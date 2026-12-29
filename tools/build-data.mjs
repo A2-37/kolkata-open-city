@@ -1,4 +1,4 @@
-// node tools/build-data.mjs [../raw] : turns OpenStreetMap files into public/city.json, the map of the game
+// node tools/build-data.mjs [raw] : turns OpenStreetMap files into public/city.json, the map of the game
 //
 // Reads roads, areas, buildings and places .json, which tools/fetch-osm.sh downloads.
 // Works in metres (x east, z south of LAT0, LON0) and stores decimetre integers. src/geo.js reads the result.
@@ -12,7 +12,7 @@
 // W = all water, wd or w = width, f = floors, s = building style (see F in src/textures.js), A = floor area in m2.
 import fs from 'fs';
 import pc from 'polygon-clipping';
-const R = process.argv[2] || '../raw',
+const R = process.argv[2] || 'raw',
   J = f => JSON.parse(fs.readFileSync(`${R}/${f}.json`)).elements;
 export const LAT0 = 22.5646,
   LON0 = 88.351,

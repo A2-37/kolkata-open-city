@@ -257,17 +257,21 @@ export class Car {
             this.vl = vx * rx + vz * rz;
             this.yr += cl(k * (nx * rx + nz * rz) * vn * 0.22, -1.6, 1.6);
             if (vn < -1.5) this.hv = (this.hv || 0) + Math.min(1, -vn * 0.08);
-            // the other one is knocked aside: kx, kz in m/s and kr in radians per second, used by traffic.js
+            // the other one is knocked aside
             if (!o.tram) {
-              o.bump = 0.8;
-              {
-                const w = Math.min(5.5, -vn * 0.55) * (o.L > 6 ? 0.25 : 1);
+              const w = Math.min(5.5, -vn * 0.55) * (o.L > 6 ? 0.25 : 1);
+              if (o instanceof Car) {
+                // a parked car: turn the push into its own forward and sideways speed, and it slides to a stop
+                o.vf -= (nx * g[0] + nz * g[1]) * w;
+                o.vl -= (nx * -g[1] + nz * g[0]) * w;
+              } else {
+                // traffic: kx, kz in m/s and kr in radians per second, used by traffic.js
+                o.knock = 0.8;
                 o.kx = (o.kx || 0) - nx * w;
                 o.kz = (o.kz || 0) - nz * w;
                 o.kr = cl((o.kr || 0) + j * (nx * g[1] - nz * g[0]) * vn * 0.16, -1.3, 1.3);
               }
               if (o.sp !== undefined) o.sp *= 0.3;
-              if (o.vf !== undefined) o.vf *= 0.7;
             }
           }
           return;

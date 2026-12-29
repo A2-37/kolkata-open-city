@@ -1669,7 +1669,11 @@ export class Game {
       const d = Math.hypot(p.x - me.x, p.z - me.z);
       return d > 500 && d < 2600;
     });
-    const t = o[(Math.random() * o.length) | 0],
+    // at the corners of the map nothing may be in that range, so take the nearest place that is not right here
+    const far = p => Math.hypot(p.x - me.x, p.z - me.z),
+      t =
+        o[(Math.random() * o.length) | 0] ||
+        this.places.filter(p => far(p) > 500).sort((a, b) => far(a) - far(b))[0],
       q = nearRoad(t.x, t.z, 3);
     const r = route(me.x, me.z, q.x, q.z);
     let l = 0;

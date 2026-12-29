@@ -109,10 +109,9 @@ The same letter can mean something else inside a small function. Look for the ne
 | `places`                          | Named places as `x, z, kind, name`. Loaded, but nothing uses them yet                      |
 | `hist`                            | Outlines of the buildings that `historic.js` models                                        |
 
-To rebuild it, make the download folder, which sits **beside** the repository, then run both steps from the repository. The first downloads four files from OpenStreetMap:
+To rebuild it, run both steps from the repository. The first downloads four files from OpenStreetMap into `raw`, which git ignores:
 
 ```sh
-mkdir -p ../raw
 sh tools/fetch-osm.sh
 npm run data
 ```

@@ -4,13 +4,13 @@ Thanks for wanting to make this Kolkata better. You do not need to know three.js
 
 ## Ways to help
 
-| You know | Try |
-|---|---|
-| Kolkata | Report a wrong or missing place, suggest shop names, check the Bengali |
-| A little JavaScript | Add a place to find, a shop sign or a line of dialogue. See [recipes](#recipes) |
-| three.js | Model a landmark, a vehicle or a food stall |
-| Games | Controls, missions, driving feel, phone play |
-| Nothing technical | Play it and [tell us what broke](https://github.com/debojyoti10CC/kolkata-open-city/issues/new/choose) |
+| You know            | Try                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------ |
+| Kolkata             | Report a wrong or missing place, suggest shop names, check the Bengali                                 |
+| A little JavaScript | Add a place to find, a shop sign or a line of dialogue. See [recipes](#recipes)                        |
+| three.js            | Model a landmark, a vehicle or a food stall                                                            |
+| Games               | Controls, missions, driving feel, phone play                                                           |
+| Nothing technical   | Play it and [tell us what broke](https://github.com/debojyoti10CC/kolkata-open-city/issues/new/choose) |
 
 Issues marked [good first issue](https://github.com/debojyoti10CC/kolkata-open-city/labels/good%20first%20issue) are small and explained. Comment on one before you start, so two people do not do the same work. For anything big, such as a new district or mission, open an issue first and agree on the idea.
 
@@ -51,7 +51,7 @@ The same checks run on every pull request.
 
 ### Add a shop sign
 
-Add a line to `SIGNS` in `src/textures.js`: the Bengali name, then the small line in English. Invent the name. Please do not use real businesses.
+Add a line to `SIGNS` in `src/textures.js`: the Bengali name, then the small line in English. Invent the name. Please do not use real businesses. The picture that holds the signs has room for 64.
 
 ### Add a place to find
 

@@ -5,7 +5,7 @@
 // A vehicle a has: kind; x, z in metres; h heading in radians (0 is east); v 3D model; d its figures;
 //   E the street edge it is on, s metres along it, next the edge after that
 //   sp speed and want the speed it likes, m/s; off 0..1 picks its lane
-//   stuck, ghost, way, bump  timers in seconds: waiting, driving through others, making room, knocked
+//   stuck, ghost, way, knock  timers in seconds: waiting, driving through others, making room, knocked
 //   kx, kz, kr  a knock from your car, sideways in m/s and turning in radians per second
 // Elsewhere: f metres in front, l metres to the side, obs things to stop for.
 import * as THREE from 'three';
@@ -254,8 +254,8 @@ export class Traffic {
       } else if (a.way > 0) {
         a.stuck = 0;
       } else a.stuck = Math.min(a.stuck, 0) + (a.stuck < 0 ? dt : 0);
-      if (a.bump > 0) {
-        a.bump -= dt;
+      if (a.knock > 0) {
+        a.knock -= dt;
         lim = 0;
       }
       // ---- move along the street

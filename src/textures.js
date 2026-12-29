@@ -596,7 +596,7 @@ export function signAtlas() {
   for (let i = 0; i < 64; i++) {
     const x = (i % 4) * 512,
       y = (i >> 2) * 128,
-      s = SIGNS[(i * 7 + (i >> 3)) % SIGNS.length],
+      s = SIGNS[i % SIGNS.length],
       p = P[(i * 5 + (i >> 2)) % 8];
     g.fillStyle = p[0];
     g.fillRect(x, y, 512, 128);
