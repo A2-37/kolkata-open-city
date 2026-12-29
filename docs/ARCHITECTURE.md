@@ -124,11 +124,11 @@ npm run data
 
 **Ordinary buildings.** `buildingGeo()` lifts each outline into walls and a flat roof. A floor is 3.3 m. Buildings are joined into tiles of 460 m. The style number, 0 to 7, picks a wall picture from the list `F` in `textures.js`. `detail()` adds shop signs, balconies and water tanks only near the camera.
 
-**Landmarks** use `Kit`, a box of parts. You add simple shapes, and `build()` joins all shapes that share a material into one mesh.
+**Landmarks** use `Kit`, a box of parts. You add simple shapes, and `build()` joins all shapes that share a material into one mesh. This goes in `src/landmarks.js`:
 
 ```js
 function shrine(scene) {
-  const [x, z] = fromLL(22.5703, 88.3601);
+  const [x, z] = fromLL(22.555, 88.346);
   const K = new Kit(),
     m = stone(0xf4f1e8, { g: 0.7 }); // colour, and g for grime: 1 is clean
   K.box(m, 0, 0, 0, 8, 1, 8); // material, x, bottom y, z, then width, height, depth
@@ -199,17 +199,16 @@ async m7() {
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `story.js`                                        | `MISSIONS`, `LINES`, and `DAYS` if `day` is new. The `id` must match the method name. The title card shows "Part `day + 1`"                                                                               |
 | `game.js`, `init()`                               | A new speaker needs an entry in `this.cast`. A place used often can go in `this.spot`                                                                                                                     |
-| `game.js`, `mission()`, `begin()`, `pause()`      | These have the number of missions typed in: `this.done < 6`, `MISSIONS[5]`, `this.done > 5`, and "of 6" with the 6 in `Math.min`. Use `MISSIONS.length`                                                   |
 | `game.js`, `m6()` and `immerse()`                 | The ending. A job after it must make sense there                                                                                                                                                          |
 | Save file                                         | `localStorage`, under `kolkata-open-city`. It stores who you play, money, places seen, fares, and only the number of missions done. Add at the end: inserting one in the middle moves everyone's progress |
-| `tools/play.mjs`                                  | The default list of ids. The number is read from one digit of the id, so `m7` must be seventh. Set its speed there if 19 metres a second is too fast                                                      |
+| `tools/play.mjs`                                  | Nothing to add: it plays every mission in `MISSIONS`. Set its speed there if 19 metres a second is too fast                                                                                               |
 | `tools/shots.mjs`, `README.md`, `CONTRIBUTING.md` | The first uses missions by position. The others say "six"                                                                                                                                                 |
 
 To test it, run `npm test -- missions`, or only yours with `node tools/play.mjs m7`. The tests fix the random numbers. Set `SEED=2` to try other traffic.
 
 ## Vehicles, people and sound
 
-**Vehicles.** `DEF` in `vehicles.js` has one function per kind: `taxi`, `car`, `rival`, `auto`, `bus`, `tram`, `truck`, `rick`. Each returns its parts, size, top speed `max`, acceleration `acc`, `grip` and `steer`. `makeVehicle()` builds the model, and `lod()` swaps in a plain one far away. `Car.sub()` holds the driving, and `Car.body()` the springs. Traffic does not use `Car`. It slides along street sections, chooses a turn at each junction, and is removed 270 m from you. `KINDS` in `traffic.js` sets the mix. Trams follow `M.tram`.
+**Vehicles.** `DEF` in `vehicles.js` has one function per kind: `taxi`, `car`, `rival`, `auto`, `bus`, `tram`, `truck`, `rick`. Each returns its parts, size, top speed `max`, acceleration `acc`, `grip` and `steer`. `tram` and `rick` leave out `grip` and `steer`, because nobody drives them. `makeVehicle()` builds the model, and `lod()` swaps in a plain one far away. `Car.sub()` holds the driving, and `Car.body()` the springs. Traffic does not use `Car`. It slides along street sections, chooses a turn at each junction, and is removed 270 m from you. `KINDS` in `traffic.js` sets the mix. Trams follow `M.tram`.
 
 **People.** There are three bodies (trousers, dhoti, saree), each with a plain version for far away. All people of one body are drawn at once, and the walking is done in the shader `VS`. `ppl.add({ k, top, bot, skin, x, z, r })` adds a person, and `mode` is 0 to walk or stand, 1 to wave an arm, 2 to sit. `Crowd` walks people along footpaths near you.
 

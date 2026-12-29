@@ -470,7 +470,7 @@ export class Map {
       this.G.closeMap();
     };
     row.append(bt);
-    // you may jump to places you have found, or anywhere when no job or fare is on
+    // when no job or fare is on, you may jump to places you have found or to any ordinary spot
     if (p.seen || (p.any && this.G.free())) {
       const f = document.createElement('button');
       f.textContent = 'Go there now';

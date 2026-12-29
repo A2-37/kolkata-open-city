@@ -14,7 +14,7 @@ Haru Kaku's 1962 yellow taxi goes to the scrapyard after this Puja unless someon
 
 - About 28,000 buildings and 5,300 streets, on their real footprints, from Kumortuli to Bhowanipore and across the river to Howrah
 - Victoria Memorial, Howrah Bridge and Station, the GPO, Writers' Building, the High Court, Raj Bhavan, the Town Hall, the Indian Museum, St Paul's, St John's, St Andrew's, Nakhoda Mosque, New Market, Shaheed Minar, Princep Ghat, the Oberoi Grand and more. Each is modelled in code on its mapped footprint, and the best known were checked against photographs
-- Six story missions, taxi fares, and twelve places to find
+- Six story missions, taxi fares, and places to find
 - Trams that run on the mapped tracks, which you can ride
 - Lane markings, rounded kerbs, crossings, manholes and speed breakers. The car leans, dips and slides, and it feels a kerb
 - Traffic that keeps left, crowds, a clock, rain and wet streets

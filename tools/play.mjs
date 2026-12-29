@@ -1,8 +1,9 @@
-// node tools/play.mjs m1 m2 ... : an autopilot plays the named missions without drawing. No names plays all six.
+// node tools/play.mjs m1 m2 ... : an autopilot plays the named missions without drawing. No names plays them all.
 // SEED=2 changes the traffic
+import { MISSIONS } from '../src/story.js';
 import { launch, serve, openGame } from './browser.mjs';
 const names = process.argv.slice(2);
-const ids = names.length ? names : ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'];
+const ids = names.length ? names : MISSIONS.map(m => m.id);
 const stop = await serve();
 const b = await launch({ defaultViewport: { width: 320, height: 180 } });
 let failed = 0;
@@ -14,7 +15,7 @@ await Promise.all(
         { MISSIONS } = await import('/src/story.js');
       const g = K.g;
       K.start('m');
-      const n = +id[1] - 1;
+      const n = MISSIONS.findIndex(m => m.id == id);
       g.done = n;
       g.setNext();
       g.auto = 0.1;

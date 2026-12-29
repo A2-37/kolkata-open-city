@@ -261,7 +261,7 @@ export class Car {
             if (!o.tram) {
               const w = Math.min(5.5, -vn * 0.55) * (o.L > 6 ? 0.25 : 1);
               if (o instanceof Car) {
-                // a parked car: turn the push into its own forward and sideways speed, and it slides to a stop
+                // your own cars, or Montu's: turn the push into forward and sideways speed. A parked one slides to a stop
                 o.vf -= (nx * g[0] + nz * g[1]) * w;
                 o.vl -= (nx * -g[1] + nz * g[0]) * w;
               } else {

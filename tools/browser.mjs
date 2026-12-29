@@ -98,6 +98,15 @@ export async function openGame(browser, query = 'test&q=low', { page, timeout = 
     p.errors.push(e.message);
     console.log('PAGE ERROR', e.stack?.slice(0, 900) || e.message);
   });
+  // three.js reports a broken shader on the console and carries on without that material
+  p.on('console', m => {
+    const text = m.text();
+    if (m.type() != 'error' || !/Shader Error|WebGLProgram/.test(text)) return;
+    const why = 'Shader error: ' + (text.match(/ERROR:[^\n]*/) || [text.slice(0, 300)])[0];
+    if (p.errors.includes(why)) return;
+    p.errors.push(why);
+    console.log('PAGE ERROR', why);
+  });
   await p.goto(URL_BASE + '?' + query, { waitUntil: 'domcontentloaded', timeout });
   await p.waitForFunction('window.K&&document.body.classList.contains("ready")', { timeout });
   return p;

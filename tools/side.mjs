@@ -74,9 +74,10 @@ const r = await p.evaluate(async () => {
   o.onTram = !!g.p.tram;
   const a = [c.x, c.z];
   await tick(30 * 40);
-  const me = g.me();
   o.tramMoved = Math.round(Math.hypot(c.x - a[0], c.z - a[1]));
-  o.follow = Math.round(Math.hypot(me.x - c.x, me.z - c.z));
+  o.riding = g.p.tram === t;
+  g.camera(1 / 30);
+  o.camera = Math.round(Math.hypot(K.cam.position.x - c.x, K.cam.position.z - c.z));
   if (g.p.tram) g.useCar();
   o.off = !g.p.tram && g.p.b.vis;
   return o;
@@ -87,7 +88,8 @@ const checks = {
   'the fare pays': r.earned > 0,
   'boards a tram': r.onTram,
   'the tram moves': r.tramMoved > 20,
-  'the rider stays with it': r.follow < 15,
+  'the rider stays on it': r.riding,
+  'the camera follows': r.camera < 40,
   'hops off': r.off,
   'no errors on the page': !p.errors.length,
 };

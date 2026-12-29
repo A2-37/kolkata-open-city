@@ -59,6 +59,7 @@ const r = await p.evaluate(() => {
   // ---- cross one speed breaker twice; the second time with a stale memory of having touched it
   const k = [...M.brk.values()][20][0];
   let th = [];
+  const passes = [0, 0];
   for (let pass = 0; pass < 2; pass++) {
     put(k.x - k.dx * 30, k.z - k.dz * 30, Math.atan2(-k.dz, k.dx), 9);
     if (pass) C.lb = { b: k, F: 5, R: 3 };
@@ -69,11 +70,13 @@ const r = await p.evaluate(() => {
       if (C.thump > 1) {
         const u = (C.x - k.x) * k.dx + (C.z - k.z) * k.dz;
         th.push(+u.toFixed(1));
+        passes[pass]++;
       }
       if ((C.x - k.x) * k.dx + (C.z - k.z) * k.dz > 8) break;
     }
   }
   o.breakerThumpsAt = th;
+  o.thumpsPerPass = passes;
   // ---- let go of a tilted car and see it settle
   C.hy = 0.08;
   C.pitch = -0.06;
@@ -105,7 +108,7 @@ const r = await p.evaluate(() => {
 });
 const checks = {
   'no kerbs in the middle of wide roads': r.kerbsPerKm < 0.05,
-  'the speed breaker is felt on both passes': r.breakerThumpsAt.length >= 2,
+  'the speed breaker is felt on both passes': r.thumpsPerPass.every(n => n >= 2),
   'it is felt at the breaker': r.breakerThumpsAt.every(u => Math.abs(u) < 4),
   'a parked car settles level': r.parked.every(v => Math.abs(v) < 0.005),
   'a parked car is pushed when hit': r.shoved > 0.3,

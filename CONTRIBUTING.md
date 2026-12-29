@@ -70,10 +70,10 @@ Dialogue is in `LINES` in `src/story.js`. Keep lines short, dry and kind.
 ### Look at your change without playing to it
 
 ```sh
-npm run shot -- out "play();fly(-864,25,1960,-864,22,2190);run(30)"
+npm run shot -- out "play();run(200);fly(-864,25,1960,-864,22,2190);run(30)"
 ```
 
-This saves `out-0.jpg`, a picture of Victoria Memorial. `fly` takes the position of the camera, then the point it looks at, both as `x, y, z` in metres.
+This saves `out-0.jpg`, a picture of Victoria Memorial with the game panels over it. `fly` takes the position of the camera, then the point it looks at, both as `x, y, z` in metres.
 
 ## House rules
 

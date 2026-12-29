@@ -31,6 +31,16 @@ const KEY = 'kolkata-open-city',
   TAU = Math.PI * 2,
   cl = THREE.MathUtils.clamp,
   ang = a => Math.atan2(Math.sin(a), Math.cos(a));
+/** A goal that stays on a vehicle c, which may be pushed before you reach it. r is the radius in metres. */
+const at = (c, r) => ({
+  r,
+  get x() {
+    return c.x;
+  },
+  get z() {
+    return c.z;
+  },
+});
 /** Thrown inside a mission when it is given up or lost. The message says why. */
 class Quit extends Error {}
 /** The game itself: what you own, what you are doing, and all that moves around you. */
@@ -742,7 +752,7 @@ export class Game {
     $('#hour').value = this.env.st.hour;
     $('#hour').disabled = !!this.m;
     $('#log').textContent =
-      `Part ${Math.min(this.done + 1, 6)} of 6. ${this.seen.size} of ${PLACES.length} places found. ${this.fares} fares driven.`;
+      `Part ${Math.min(this.done + 1, MISSIONS.length)} of ${MISSIONS.length}. ${this.seen.size} of ${PLACES.length} places found. ${this.fares} fares driven.`;
   }
   /** Closes the pause menu. */
   resume() {
@@ -884,11 +894,17 @@ export class Game {
     this.cast.Mini.vis = this.done > 0;
     this.pay(0);
     this.setNext();
-    const M0 = MISSIONS[this.done] || MISSIONS[5];
+    const M0 = MISSIONS[this.done] || MISSIONS.at(-1);
     this.day = M0.day;
-    this.env.st.hour = this.done > 5 ? 18 : M0.h - 0.1;
+    this.env.st.hour = this.done >= MISSIONS.length ? 18 : M0.h - 0.1;
     $('#day').textContent = DAYS[this.day];
-    this.card(DAYS[this.day], 'Kolkata', 'কলকাতা', 'Find Haru Kaku outside the pandal');
+    const todo =
+      this.done >= MISSIONS.length
+        ? 'The story is told. The city is yours'
+        : M0.who == 'Haru Kaku'
+          ? 'Find Haru Kaku outside the pandal'
+          : `Find ${M0.who}. The map shows where`;
+    this.card(DAYS[this.day], 'Kolkata', 'কলকাতা', todo);
     this.hint();
   }
   /** Reminds you of the controls. */
@@ -1000,7 +1016,7 @@ export class Game {
       this.save();
       this.setNext();
       // ---- on to the next day
-      if (this.done < 6) {
+      if (this.done < MISSIONS.length) {
         const n = MISSIONS[this.done];
         await this.sleep(2.6);
         if (!this.m)
@@ -1080,7 +1096,7 @@ export class Game {
         this.clear(q.x, q.z, 10);
       }
       this.obj('Get in the taxi');
-      this.goal = { x: this.taxi.x, z: this.taxi.z, r: 2.4 };
+      this.goal = at(this.taxi, 2.4);
       await this.until(() => this.p.car === this.taxi);
       this.goal = null;
     }
@@ -1268,7 +1284,7 @@ export class Game {
     this.cleanup = () => {
       if (!ok) this.rm(tk);
     };
-    this.goal = { x: tk.x, z: tk.z, r: 3 };
+    this.goal = at(tk, 3);
     this.obj('Get in the truck');
     await this.until(() => this.p.car === tk);
     // hp: how whole she is, 0..1. Hard corners, brakes and knocks harm her
