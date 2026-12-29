@@ -1,0 +1,22 @@
+name: A place is wrong or missing
+description: You know the city better than the map does
+labels: [city]
+body:
+  - type: input
+    id: place
+    attributes:
+      label: Which place?
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link or coordinates
+      description: From OpenStreetMap or Google Maps. The game covers Kumortuli to Bhowanipore, and Howrah across the river.
+  - type: textarea
+    id: what
+    attributes:
+      label: What should it look like?
+      description: Describe it, and link to photos if you can. Please do not upload photos that are not yours.
+    validations:
+      required: true

@@ -18,23 +18,23 @@ Haru Kaku's 1962 yellow taxi goes to the scrapyard after this Puja unless someon
 - Traffic that keeps left, crowds, a clock, rain and wet streets
 - A city map where any point opens in Google Maps or Street View
 
-| | |
-|---|---|
+|                                         |                                   |
+| --------------------------------------- | --------------------------------- |
 | ![Dalhousie Square](docs/dalhousie.jpg) | ![Howrah Bridge](docs/bridge.jpg) |
-| ![Park Street](docs/park-street.jpg) | ![The pandal](docs/pandal.jpg) |
+| ![Park Street](docs/park-street.jpg)    | ![The pandal](docs/pandal.jpg)    |
 
 ## Controls
 
-| Key | |
-|---|---|
-| W A S D or arrows | Move and drive |
-| F | Get in or out, ride a tram |
-| E | Talk |
-| Space | Handbrake |
-| Shift | Run |
-| H, C, R | Horn, camera, back to the road |
-| M | Map |
-| Esc | Pause, time of day, rain, sound |
+| Key               |                                 |
+| ----------------- | ------------------------------- |
+| W A S D or arrows | Move and drive                  |
+| F                 | Get in or out, ride a tram      |
+| E                 | Talk                            |
+| Space             | Handbrake                       |
+| Shift             | Run                             |
+| H, C, R           | Horn, camera, back to the road  |
+| M                 | Map                             |
+| Esc               | Pause, time of day, rain, sound |
 
 On a phone, use the stick on the left and the buttons on the right. A laptop or desktop with its own graphics chip looks best. Add `?q=low`, `?q=mid` or `?q=high` to the address to choose the detail level yourself.
 

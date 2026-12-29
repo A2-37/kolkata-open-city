@@ -1,0 +1,23 @@
+name: Something broke
+description: The game crashed, got stuck or did something odd
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect? A screenshot or clip helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where in the city, and how do we see it again?
+      placeholder: Mission 3, turning from Park Street on to Chowringhee
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: Redmi Note 13, Chrome. Or Windows laptop, Edge
+    validations:
+      required: true
