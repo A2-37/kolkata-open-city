@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Downloads the metro lines and what stands along them and along Biswa Bangla Sarani, from OpenStreetMap (ODbL),
 # into raw/outer, which git ignores. Takes several minutes: the server is free and shared, so it waits in between.
+set -e # a failed download must stop the script, or part of the city would be missing
 U=https://overpass-api.de/api/interpreter; O=${1:-raw}/outer; mkdir -p "$O"
 q(){ curl -sS --fail --retry 4 --retry-delay 20 --max-time 290 -A "city-game-build/1.0" "$U" --data-urlencode "data=[out:json][timeout:280][maxsize:1000000000];$2out body geom qt;" -o "$O/$1.json"; ls -la "$O/$1.json"; sleep 5; }
 ALL="22.43,88.27,22.68,88.50"

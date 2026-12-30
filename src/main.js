@@ -42,6 +42,7 @@ import { buildLandmarks, landLights, L } from './landmarks.js';
 import * as Outer from './outer.js';
 import { vehLights } from './vehicles.js';
 import { Game } from './game.js';
+import { startNewGame } from './new-game.js';
 import { $ } from './ui.js';
 const q = new URLSearchParams(location.search);
 /**
@@ -401,9 +402,9 @@ async function boot() {
   frame(1 / 60);
   PT.push(['frame', Math.round(performance.now() - pt)]);
   // the rest of the city: players get it a moment after the title appears, scripts wait for it
-  const more = () => Outer.startOuter(scene, Q).catch(e => console.warn('No outer city:', e));
+  const more = tries => Outer.startOuter(scene, Q, tries).catch(e => console.warn('No outer city:', e));
   if (q.has('film') || q.has('test')) await more();
-  else setTimeout(more, 300);
+  else setTimeout(more, 300, 100);
   PT.push(['outer', Math.round(performance.now() - pt)]);
   prog(1);
   document.body.classList.add('ready');
@@ -413,11 +414,12 @@ async function boot() {
   }
   // ---- title screen buttons
   for (const b of document.querySelectorAll('[data-who]'))
-    b.onclick = () => {
-      g.snd.start();
-      $('#sndbtn').textContent = 'Sound on';
-      start(b.dataset.who);
-    };
+    b.onclick = () =>
+      startNewGame(g.saved, () => {
+        g.snd.start();
+        $('#sndbtn').textContent = 'Sound on';
+        start(b.dataset.who);
+      });
   $('#cont').onclick = () => {
     g.snd.start();
     $('#sndbtn').textContent = 'Sound on';

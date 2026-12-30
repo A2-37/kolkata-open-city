@@ -226,9 +226,17 @@ function addWalls(b) {
  * brings in tile by tile. Joins it all on to M and opens the edge of the first map. Run it after loadMap.
  * Made by tools/build-outer.mjs. Returns what is needed to draw the ground: { land, water, green, pitch, tram, rail }.
  */
-export async function loadOuter(url = 'outer.json') {
-  const c = await (await fetch(url)).json(),
-    dm = r => Float32Array.from(undl(r), v => v / 10),
+export async function loadOuter(url = 'outer.json', tries = 1) {
+  let c;
+  while (!c)
+    try {
+      c = await (await fetch(url)).json();
+    } catch (e) {
+      // a phone may lose its connection for a moment: try again in 5 seconds
+      if (--tries < 1) throw e;
+      await new Promise(r => setTimeout(r, 5000));
+    }
+  const dm = r => Float32Array.from(undl(r), v => v / 10),
     polys = a => a.map(p => p.map(dm));
   // ---- nodes and roads carry on counting where the first map stopped
   const n0 = (M.n0 = M.nodes.length),
@@ -282,6 +290,14 @@ export async function loadOuter(url = 'outer.json') {
         a.filter(w => !drop.has(w)),
       );
   for (const w of c.wall) M.wall(w[0] / 10, w[1] / 10, (w[0] + w[2]) / 10, (w[1] + w[3]) / 10);
+  // the walls that are gone no longer block a street
+  const blk = new Set();
+  for (const E of M.adj.flat())
+    if (E.blk) {
+      E.blk = 0;
+      blk.add(E.a);
+    }
+  markBlocked([...blk]);
   M.par = c.par.map(w => [w[0] / 10, w[1] / 10, (w[0] + w[2]) / 10, (w[1] + w[3]) / 10]);
   M.elev2 = c.elev.map(e => ({ w: e[0], n: e[1], p: dm(e.slice(2)) }));
   const o = { roads: [], bl: [] };

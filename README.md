@@ -44,7 +44,7 @@ On a phone, use the stick on the left and the buttons on the right. A laptop or 
 
 ## Run it
 
-You need [Node.js](https://nodejs.org) 22 or newer.
+You need [Node.js](https://nodejs.org) 22.13 or newer (but not 23).
 
 ```sh
 git clone https://github.com/debojyoti10CC/kolkata-open-city.git
@@ -55,13 +55,13 @@ npm run dev
 
 Then open http://localhost:5178. There are no keys or accounts to set up.
 
-| Command         |                                                                                                        |
-| --------------- | ------------------------------------------------------------------------------------------------------ |
-| `npm run dev`   | The game, reloading as you edit                                                                        |
-| `npm run build` | The finished site, in `dist`. Any static host can serve it                                             |
-| `npm test`      | Plays the controls, a fare, a tram ride, every metro line and all six missions in a hidden Chrome      |
-| `npm run lint`  | Checks the code style. `npm run format` fixes it                                                       |
-| `npm run data`  | Rebuilds the city from newer map data. Run `sh tools/fetch-osm.sh` and `sh tools/fetch-outer.sh` first |
+| Command         |                                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run dev`   | The game, reloading as you edit                                                                                                |
+| `npm run build` | The finished site, in `dist`. Any static host can serve it                                                                     |
+| `npm test`      | Plays the controls, a fare, a tram ride, every metro line and all six missions in a hidden Chrome                              |
+| `npm run lint`  | Checks the code style. `npm run format` fixes it                                                                               |
+| `npm run data`  | Rebuilds the city from newer map data. Run `sh tools/fetch-osm.sh` and `sh tools/fetch-outer.sh` first, on Windows in Git Bash |
 
 ## Help build it
 

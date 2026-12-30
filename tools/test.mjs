@@ -7,6 +7,7 @@ const PARTS = {
   walk: ['walk.mjs'],
   feel: ['feel.mjs'],
   rides: ['side.mjs'],
+  menu: ['menu.mjs'],
   metro: ['ride.mjs'],
   missions: ['play.mjs'],
 };

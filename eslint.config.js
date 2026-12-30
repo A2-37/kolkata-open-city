@@ -16,7 +16,7 @@ export default [
   },
   // the tools run in Node, but the functions they send to the page run in the browser, where K is the game
   {
-    files: ['tools/**', '*.config.js'],
+    files: ['tools/**', 'test/**', '*.config.js'],
     languageOptions: {
       globals: {
         ...globals.node,

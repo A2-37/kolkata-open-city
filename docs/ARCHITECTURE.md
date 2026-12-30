@@ -47,6 +47,7 @@ If frames are slow, the loop lowers the drawing resolution by itself and raises 
 | `people.js`    | Bodies, clothes, walking, and the crowd                                                                |
 | `game.js`      | Rules, keys, missions, fares, saving, the screen panels, and `Pilot`, which drives a car along a route |
 | `story.js`     | Mission list, dialogue and day names                                                                   |
+| `new-game.js`  | The question before a new game replaces a saved one                                                    |
 | `ui.js`        | Places to find, the small map and the full map                                                         |
 | `audio.js`     | All sound                                                                                              |
 | `style.css`    | The look of the page and panels                                                                        |
@@ -58,6 +59,7 @@ If frames are slow, the loop lowers the drawing resolution by itself and raises 
 | `shot.mjs`, `sheet.sh`                                           | Save pictures, and put several on one sheet (needs ffmpeg)                                                                                                        |
 | `perf.mjs`, `ab.mjs`, `roads.mjs`, `live.mjs`                    | Measure frame time, compare two builds, list walls that stand in a road, try a built or published copy on a desktop and a phone screen                            |
 | `film.mjs`, `shots.mjs`, `score.mjs`                             | The trailer: its frames, its list of shots, its music                                                                                                             |
+| `menu.mjs`                                                       | The menu part of `npm test`: the title page, the Esc key, travelling from the map                                                                                 |
 | `ride.mjs`                                                       | The metro part of `npm test`: rides every line, changes trains, drives Biswa Bangla Sarani. `node tools/ride.mjs green` does only one                             |
 | `fetch-outer.sh`, `build-outer.mjs`, `metro-data.mjs`, `osm.mjs` | The same for the outer city: `outer.json` and the tiles in `outer`. `metro-data.mjs` holds the list of lines                                                      |
 | `fetch-osm.sh`, `stat.mjs`, `build-data.mjs`                     | Download map data, count what is in it, turn it into `city.json`                                                                                                  |
@@ -119,6 +121,7 @@ The same letter can mean something else inside a small function. Look for the ne
 To rebuild it, run these steps from the repository. The first two download files from OpenStreetMap into `raw`, which git ignores:
 
 ```sh
+# on Windows, in Git Bash
 sh tools/fetch-osm.sh
 sh tools/fetch-outer.sh
 npm run data

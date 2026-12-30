@@ -23,11 +23,11 @@ let scene,
 const wait = [];
 /** Calls f as soon as the outer streets are part of the map, or at once if they are. */
 export const onOuter = f => (M.tiles ? f() : wait.push(f));
-/** Loads streets, water and metro lines, and draws the ground. Resolves when all of it is there. */
-export async function startOuter(s, q) {
+/** Loads streets, water and metro lines, and draws the ground. Resolves when all of it is there. tries: how often to try the download. */
+export async function startOuter(s, q, tries = 1) {
   scene = s;
   Q = q;
-  const W = await loadOuter();
+  const W = await loadOuter('outer.json', tries);
   const g = still(scene);
   base(g, W);
   dropFrame();

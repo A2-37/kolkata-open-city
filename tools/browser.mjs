@@ -1,7 +1,7 @@
 // Shared by the other tools: finds Chrome, starts the dev server if it is not running, opens the game.
 //
 // CHROME=/path/to/chrome  use another browser
-// GAME_URL=http://...     test another address, such as a deployed build
+// GAME_URL=http://...     test another server. On a built game only walk, feel, menu and the pictures work
 // SOFTWARE_GL=1           draw on the processor, for machines without a graphics chip (always on in CI)
 import fs from 'fs';
 import puppeteer from 'puppeteer-core';

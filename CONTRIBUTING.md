@@ -16,7 +16,7 @@ Issues marked [good first issue](https://github.com/debojyoti10CC/kolkata-open-c
 
 ## Set up
 
-You need [Node.js](https://nodejs.org) 22 or newer, and Chrome, Chromium or Edge for the tests.
+You need [Node.js](https://nodejs.org) 22.13 or newer (but not 23), and Chrome, Chromium or Edge for the tests.
 
 ```sh
 git clone https://github.com/debojyoti10CC/kolkata-open-city.git
@@ -43,7 +43,7 @@ There are no keys, accounts or downloads to set up. The map is already in the re
 
 4. Open a pull request. Add a screenshot if it changes how something looks.
 
-`npm test` opens the game in a hidden Chrome. It checks the controls, the driving, a taxi fare, a tram ride, every metro line and all six missions. To run one part, name it: `npm test -- walk`, or `feel`, `rides`, `metro`, `missions`. If it cannot find your browser, set `CHROME` to the browser's path.
+`npm test` opens the game in a hidden Chrome. It checks the controls, the menus, the driving, a taxi fare, a tram ride, every metro line and all six missions. To run one part, name it: `npm test -- walk`, or `feel`, `rides`, `metro`, `missions`, `menu`. If it cannot find your browser, set `CHROME` to the browser's path.
 
 The same checks run on every pull request.
 

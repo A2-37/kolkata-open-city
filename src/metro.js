@@ -563,12 +563,20 @@ export class Metro {
     await ready(p.x, p.z);
     this.hold = false;
   }
+  /** Goes dark, runs f, and comes back. Until then busy keeps the player from starting anything else. */
+  async dark(f) {
+    this.busy = true;
+    try {
+      await this.G.fade(f);
+    } finally {
+      this.busy = false;
+    }
+  }
   /** Down the stairs of the entrance d. */
   async enter(d) {
     const { G } = this;
     if (this.busy) return;
-    this.busy = true;
-    await G.fade(async () => {
+    await this.dark(async () => {
       // on the platform, start at the end that is nearer to this entrance
       const o = at(d.l, d.st.s),
         e = (d.x - o.x) * o.tx + (d.z - o.z) * o.tz > 0 ? 1 : -1;
@@ -576,7 +584,6 @@ export class Metro {
       if (G.money >= FARE) G.pay(-FARE, 'Metro ticket');
       await this.streets();
     });
-    this.busy = false;
     const c = this.change();
     G.card(
       d.l.n,
@@ -593,8 +600,7 @@ export class Metro {
     // from a train: out at the station it stands in or comes to next
     const w = this.now,
       st = m.st || m.l.st[w.left ? w.leg.a : w.leg.b];
-    this.busy = true;
-    await G.fade(async () => {
+    await this.dark(async () => {
       const o = at(m.l, m.st ? m.s : st.s),
         all = this.doors.filter(d => d.l == m.l && d.st == st),
         d = all.sort((a, b) => Math.hypot(a.x - o.x, a.z - o.z) - Math.hypot(b.x - o.x, b.z - o.z))[0];
@@ -603,7 +609,6 @@ export class Metro {
       Object.assign(G.p.b, { x: d.x, z: d.z, r: d.r });
       await ready(d.x, d.z);
     });
-    this.busy = false;
   }
   /** Ends the visit to the metro without moving you. */
   quit() {
@@ -673,26 +678,22 @@ export class Metro {
     if (m.st) {
       const c = this.change();
       if (!c) return;
-      this.busy = true;
-      await G.fade(() => {
+      await this.dark(() => {
         this.arrive(c.l, c.st);
         return this.streets();
       });
-      this.busy = false;
       G.card(c.l.n, c.st.n, c.st.bn, 'The same ticket is good here');
       return;
     }
     // no use if we are nearly there
     if (this.now.to < 14) return;
-    this.busy = true;
-    await G.fade(() => {
+    await this.dark(() => {
       this.t += Math.max(0, where(m.l, m.k, this.t).to - 8);
       this.now = where(m.l, m.k, this.t);
       m.t = undefined;
       this.settle();
       return this.streets();
     });
-    this.busy = false;
   }
   /** The C key: look at the train from outside, where there is an outside. */
   keyC() {

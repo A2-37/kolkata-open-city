@@ -10,7 +10,7 @@
     "data": "node tools/build-data.mjs && node tools/build-outer.mjs",
     "format": "prettier --write .",
     "lint": "eslint . && prettier --check .",
-    "test": "node tools/test.mjs",
+    "test": "node --test \"test/*.test.js\" && node tools/test.mjs",
     "shot": "node tools/shot.mjs"
   },
   "dependencies": {
@@ -42,6 +42,6 @@
     "url": "https://github.com/debojyoti10CC/kolkata-open-city/issues"
   },
   "engines": {
-    "node": ">=22"
+    "node": "^22.13.0 || >=24"
   }
 }

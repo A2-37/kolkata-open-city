@@ -561,7 +561,7 @@ export class Game {
       k = this.keys;
     // ---- keyboard
     addEventListener('keydown', e => {
-      if (e.target.matches?.('input')) return;
+      if (e.target.matches?.('input') && e.code != 'Escape') return;
       const c = e.code;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(c)) e.preventDefault();
       if (e.repeat) return;
@@ -570,6 +570,7 @@ export class Game {
       if (c == 'KeyM') this.mapOpen ? this.closeMap() : this.openMap();
       if (c == 'Escape') {
         if (this.mapOpen) this.closeMap();
+        else if (this.paused) this.resume();
         else this.pause();
       }
       if (this.mapOpen || this.paused) return;
@@ -735,14 +736,18 @@ export class Game {
   /** Goes dark, runs f, and comes back. */
   async fade(f) {
     $('#fade').classList.add('on');
-    await this.sleep(0.55);
-    await f?.();
-    await this.sleep(0.25);
-    $('#fade').classList.remove('on');
+    try {
+      await this.sleep(0.55);
+      await f?.();
+      await this.sleep(0.25);
+    } finally {
+      // whatever went wrong, never leave the player in the dark
+      $('#fade').classList.remove('on');
+    }
   }
   /** Opens the city map, which also stops the game. */
   openMap() {
-    if (!this.running || this.talkP) return;
+    if (!this.running || this.talkP || this.metro.busy) return;
     document.exitPointerLock?.();
     this.mapOpen = true;
     this.map.open();
@@ -857,8 +862,10 @@ export class Game {
   }
   /** The same from the map. Far away, the screen goes dark until the streets there are drawn. */
   async travel(x, z) {
+    if (this.metro.busy) return;
+    if (!nearRoad(x, z, 3)) return this.toast('No road there', 'Pick a spot nearer to a street');
     if (isReady(x, z)) return this.warp(x, z);
-    await this.fade(async () => {
+    await this.metro.dark(async () => {
       this.warp(x, z);
       await ready(x, z);
     });
@@ -874,7 +881,8 @@ export class Game {
       return;
     }
     const m = this.me(),
-      q = nearRoad(m.x, m.z, 3);
+      // out in the open country there may be no road near: then it is back to the start
+      q = nearRoad(m.x, m.z, 3) || this.spot.pandalRoad;
     if (this.p.car) {
       this.warp(q.x, q.z);
     } else {
@@ -1593,7 +1601,7 @@ export class Game {
   /** The F key: get in, get out, or ride a tram. */
   useCar() {
     const p = this.p;
-    if (this.freeze || this.talkP) return;
+    if (this.freeze || this.talkP || this.metro.busy) return;
     if (p.metro) return this.metro.keyF();
     if (p.tram) {
       const c = p.tram.cars[0];
@@ -1926,8 +1934,8 @@ export class Game {
         this.arrows.count = 0;
       }
       this.rt = (this.rt || 0) + dt;
-      // more than 24 m off the route: find a new one
-      if (this.route && this.rt > 1.2) {
+      // more than 24 m off the route: find a new one, but not from a train
+      if (this.route && !this.p.metro && this.rt > 1.2) {
         this.rt = 0;
         let d = 1e9;
         for (let i = 1; i < this.route.length; i++) {
