@@ -1,19 +1,136 @@
-<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Kolkata, an open city</title><meta name="description" content="Drive a yellow taxi through central Kolkata in Puja week. Real streets, real footprints, all in the browser.">
-<meta name="theme-color" content="#a3172d"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23a3172d'/%3E%3Cpath d='M4 20c0-3 3-4 5-4l3-5h9l4 5c2 0 4 1 4 4v3H4z' fill='%23f6b91a'/%3E%3Ccircle cx='10' cy='23' r='3'/%3E%3Ccircle cx='23' cy='23' r='3'/%3E%3C/svg%3E">
-<meta property="og:title" content="Kolkata, an open city"><meta property="og:description" content="One last Puja for an old yellow taxi. Real streets, in the browser."><meta property="og:image" content="https://kolkata-open-city.vercel.app/og.jpg"><meta name="twitter:card" content="summary_large_image"></head>
-<body><canvas id="view" aria-label="3D view of Kolkata"></canvas>
-<div id="hud"><div id="tr"><div id="day"></div><div id="clock"></div><div id="money"></div><div><button id="mapbtn">Map</button><button id="menubtn">Menu</button></div></div>
-<div id="toasts" aria-live="polite"></div><div id="obj" hidden><span id="objt"></span><span id="objx"></span><span id="objd"></span></div><div id="meter" hidden><span id="ml"></span><div><i id="mb"></i></div></div>
-<div id="bl"><canvas id="mini" width="220" height="220" aria-label="Small map"></canvas><div id="street"></div></div><div id="dial" hidden><i id="needle"></i><div><b id="kmh">0</b>km/h</div></div><div id="prompt"></div>
-<div id="card" hidden><small></small><h2></h2><em lang="bn"></em><p></p></div><div id="big"></div>
-<div id="stick"><i></i></div><div id="pad"><button data-k="KeyF">Get in, out</button><button data-k="KeyE">Talk</button><button data-k="KeyH">Horn</button><button data-k="Space">Brake</button></div>
-<div id="talk" hidden aria-live="polite"><b></b><p></p><small>E, space or tap to go on</small></div></div>
-<div id="fade"></div>
-<section id="map" hidden aria-label="Map"><canvas id="mapc"></canvas><div id="mapinfo"></div><button id="mapclose">Close map</button></section>
-<section id="pause" hidden><div><h2 lang="bn">একটু দাঁড়াও</h2><p id="log"></p><label>Time of day <span id="hourl"></span></label><input id="hour" type="range" min="0" max="23.9" step=".1" aria-label="Time of day"><div class="row"><button id="rainbtn">Make it rain</button><button id="sndbtn">Sound off</button></div>
-<table><tr><td>W A S D</td><td>Move and drive</td></tr><tr><td>F</td><td>Get in or out, ride the tram</td></tr><tr><td>E</td><td>Talk</td></tr><tr><td>Space</td><td>Handbrake</td></tr><tr><td>Shift</td><td>Run</td></tr><tr><td>H, C, R</td><td>Horn, camera, back to the road</td></tr><tr><td>M</td><td>Map, with Google Street View links</td></tr></table><div class="row"><button id="goon">Go on</button><button id="giveup" hidden>Give up this job</button></div></div></section>
-<main id="title"><h1 lang="bn">কলকাতা</h1><p class="l">Haru Kaku’s taxi has one Puja left before the scrapyard. You have five hundred rupees, his keys, and the whole of the city.</p><div id="load"><div id="bar"></div></div><p id="lt" role="status">Laying out 28,000 buildings</p>
-<div id="go" hidden><button id="cont" hidden>Continue</button><button data-who="m">Play as Rono</button><button data-who="f">Play as Jhumpa</button></div><p id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</p></main>
-<script type="module" src="/src/main.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Kolkata, an open city</title>
+    <meta
+      name="description"
+      content="Drive a yellow taxi through Kolkata in Puja week, or take the metro. Real streets, real footprints, all in the browser."
+    />
+    <meta name="theme-color" content="#a3172d" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23a3172d'/%3E%3Cpath d='M4 20c0-3 3-4 5-4l3-5h9l4 5c2 0 4 1 4 4v3H4z' fill='%23f6b91a'/%3E%3Ccircle cx='10' cy='23' r='3'/%3E%3Ccircle cx='23' cy='23' r='3'/%3E%3C/svg%3E"
+    />
+    <meta property="og:title" content="Kolkata, an open city" />
+    <meta
+      property="og:description"
+      content="One last Puja for an old yellow taxi. Real streets, in the browser."
+    />
+    <meta property="og:image" content="https://kolkata-open-city.vercel.app/og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <canvas id="view" aria-label="3D view of Kolkata"></canvas>
+    <div id="hud">
+      <div id="tr">
+        <div id="day"></div>
+        <div id="clock"></div>
+        <div id="money"></div>
+        <div><button id="mapbtn">Map</button><button id="menubtn">Menu</button></div>
+      </div>
+      <div id="toasts" aria-live="polite"></div>
+      <div id="obj" hidden><span id="objt"></span><span id="objx"></span><span id="objd"></span></div>
+      <div id="meter" hidden>
+        <span id="ml"></span>
+        <div><i id="mb"></i></div>
+      </div>
+      <div id="bl">
+        <canvas id="mini" width="220" height="220" aria-label="Small map"></canvas>
+        <div id="street"></div>
+      </div>
+      <div id="dial" hidden>
+        <i id="needle"></i>
+        <div><b id="kmh">0</b>km/h</div>
+      </div>
+      <div id="prompt"></div>
+      <div id="card" hidden>
+        <small></small>
+        <h2></h2>
+        <em lang="bn"></em>
+        <p></p>
+      </div>
+      <div id="big"></div>
+      <div id="stick"><i></i></div>
+      <div id="pad">
+        <button data-k="KeyF">Get in, out</button><button data-k="KeyE">Talk</button
+        ><button data-k="KeyH">Horn</button><button data-k="Space">Brake</button>
+      </div>
+      <div id="talk" hidden aria-live="polite">
+        <b></b>
+        <p></p>
+        <small>E, space or tap to go on</small>
+      </div>
+    </div>
+    <div id="fade"></div>
+    <section id="map" hidden aria-label="Map">
+      <canvas id="mapc"></canvas>
+      <div id="mapinfo"></div>
+      <button id="mapclose">Close map</button>
+    </section>
+    <section id="pause" hidden>
+      <div>
+        <h2 lang="bn">একটু দাঁড়াও</h2>
+        <p id="log"></p>
+        <label>Time of day <span id="hourl"></span></label
+        ><input id="hour" type="range" min="0" max="23.9" step=".1" aria-label="Time of day" />
+        <div class="row">
+          <button id="rainbtn">Make it rain</button><button id="sndbtn">Sound off</button>
+        </div>
+        <table>
+          <tr>
+            <td>W A S D</td>
+            <td>Move and drive</td>
+          </tr>
+          <tr>
+            <td>F</td>
+            <td>Get in or out, ride a tram or the metro</td>
+          </tr>
+          <tr>
+            <td>E</td>
+            <td>Talk, go into a metro station and out</td>
+          </tr>
+          <tr>
+            <td>Space</td>
+            <td>Handbrake. In the metro: change line, or skip to the next station</td>
+          </tr>
+          <tr>
+            <td>Shift</td>
+            <td>Run</td>
+          </tr>
+          <tr>
+            <td>H, C, R</td>
+            <td>Horn, camera, back to the road</td>
+          </tr>
+          <tr>
+            <td>M</td>
+            <td>Map, with Google Street View links</td>
+          </tr>
+        </table>
+        <div class="row">
+          <button id="goon">Go on</button><button id="giveup" hidden>Give up this job</button>
+        </div>
+      </div>
+    </section>
+    <main id="title">
+      <h1 lang="bn">কলকাতা</h1>
+      <p class="l">
+        Haru Kaku’s taxi has one Puja left before the scrapyard. You have five hundred rupees, his keys, and
+        the whole of the city.
+      </p>
+      <div id="load"><div id="bar"></div></div>
+      <p id="lt" role="status">Laying out the city</p>
+      <div id="go" hidden>
+        <button id="cont" hidden>Continue</button><button data-who="m">Play as Rono</button
+        ><button data-who="f">Play as Jhumpa</button>
+      </div>
+      <p id="credit">
+        Map data ©
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>
+        contributors
+      </p>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

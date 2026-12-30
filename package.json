@@ -1,1 +1,47 @@
-{"name":"kolkata-open-city","version":"1.0.0","private":true,"type":"module","scripts":{"dev":"vite","build":"vite build","preview":"vite preview","data":"node tools/build-data.mjs"},"dependencies":{"@fontsource/baloo-da-2":"^6.0.1","@fontsource/galada":"^6.0.0","@fontsource/hind-siliguri":"^6.0.0","earcut":"^3.3.0","n8ao":"^2.1.2","postprocessing":"^6.39.6","three":"^0.187.0"},"devDependencies":{"polygon-clipping":"^0.15.7","puppeteer-core":"^26.3.0","vite":"^8.4.6"}}
+{
+  "name": "kolkata-open-city",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "data": "node tools/build-data.mjs && node tools/build-outer.mjs",
+    "format": "prettier --write .",
+    "lint": "eslint . && prettier --check .",
+    "test": "node --test \"test/*.test.js\" && node tools/test.mjs",
+    "shot": "node tools/shot.mjs"
+  },
+  "dependencies": {
+    "@fontsource/baloo-da-2": "^6.0.1",
+    "@fontsource/galada": "^6.0.0",
+    "@fontsource/hind-siliguri": "^6.0.0",
+    "earcut": "^3.3.0",
+    "n8ao": "^2.1.2",
+    "postprocessing": "^6.39.6",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "polygon-clipping": "^0.15.7",
+    "prettier": "^3.10.3",
+    "puppeteer-core": "^26.3.0",
+    "vite": "^8.4.6"
+  },
+  "license": "MIT",
+  "description": "An open-world story game set in central Kolkata during Durga Puja",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/debojyoti10CC/kolkata-open-city.git"
+  },
+  "homepage": "https://kolkata-open-city.vercel.app",
+  "bugs": {
+    "url": "https://github.com/debojyoti10CC/kolkata-open-city/issues"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  }
+}

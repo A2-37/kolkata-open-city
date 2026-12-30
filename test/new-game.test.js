@@ -9,10 +9,14 @@ for (const [saved, accept, expected] of [
 ]) {
   test(`saved=${Boolean(saved)}, confirm=${accept}`, () => {
     const calls = [];
-    startNewGame(saved, () => calls.push('start'), () => {
-      calls.push('confirm');
-      return accept;
-    });
+    startNewGame(
+      saved,
+      () => calls.push('start'),
+      () => {
+        calls.push('confirm');
+        return accept;
+      },
+    );
     assert.deepEqual(calls, expected);
   });
 }

@@ -1,0 +1,16 @@
+name: An idea
+description: A mission, a food stall, a vehicle, anything
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you add?
+    validations:
+      required: true
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Would you like to build it?
+      options:
+        - label: Yes, I can try
